@@ -1,0 +1,91 @@
+{
+  "generated_at": "2026-10-19T14:10:27.574043",
+  "report_name": "dq_report_employees_salary_history",
+  "summary": {
+    "checks_run": 8,
+    "checks_passed": 4,
+    "checks_failed": 4
+  },
+  "checks": [
+    {
+      "check": "completeness",
+      "dataset": "employees_salary_history",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Measures how much of the table is populated across all cells.",
+      "metric_name": "completeness",
+      "metric_value": "90.24%",
+      "expected": "At least 85.00% populated"
+    },
+    {
+      "check": "primary_key:employee_id",
+      "dataset": "employees_salary_history",
+      "passed": false,
+      "failed_rows": 1826,
+      "details": "Checks that the business key is present once per row.",
+      "metric_name": "null_or_duplicate_rows_in_employee_id",
+      "metric_value": "1826",
+      "expected": "Zero nulls and zero duplicates"
+    },
+    {
+      "check": "primary_key:effective_date",
+      "dataset": "employees_salary_history",
+      "passed": false,
+      "failed_rows": 907,
+      "details": "Checks that the business key is present once per row.",
+      "metric_name": "null_or_duplicate_rows_in_effective_date",
+      "metric_value": "907",
+      "expected": "Zero nulls and zero duplicates"
+    },
+    {
+      "check": "primary_key:change_type",
+      "dataset": "employees_salary_history",
+      "passed": false,
+      "failed_rows": 1826,
+      "details": "Checks that the business key is present once per row.",
+      "metric_name": "null_or_duplicate_rows_in_change_type",
+      "metric_value": "1826",
+      "expected": "Zero nulls and zero duplicates"
+    },
+    {
+      "check": "numeric_range:previous_salary",
+      "dataset": "employees_salary_history",
+      "passed": false,
+      "failed_rows": 594,
+      "details": "Checks whether numeric values fall inside the expected business range.",
+      "metric_name": "previous_salary",
+      "metric_value": "0..100000",
+      "expected": "Values between 0 and 100000"
+    },
+    {
+      "check": "numeric_range:new_salary",
+      "dataset": "employees_salary_history",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether numeric values fall inside the expected business range.",
+      "metric_name": "new_salary",
+      "metric_value": "0..100000",
+      "expected": "Values between 0 and 100000"
+    },
+    {
+      "check": "valid_date:effective_date",
+      "dataset": "employees_salary_history",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the date can be parsed correctly.",
+      "metric_name": "effective_date",
+      "metric_value": "1826 valid / 0 invalid",
+      "expected": "Valid date values"
+    },
+    {
+      "check": "foreign_key:employee_id",
+      "dataset": "employees_salary_history",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the reference key exists in the related table.",
+      "metric_name": "employee_id",
+      "metric_value": "0 missing rows",
+      "expected": "Match values in employees.employee_id"
+    }
+  ]
+}

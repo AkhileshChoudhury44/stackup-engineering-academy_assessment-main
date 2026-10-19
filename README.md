@@ -140,14 +140,15 @@ stackup-engineering-academy_assessment/
 │   ├── 02_sql_and_viz/             # Pillar 2 work
 │   │   ├── queries.sql
 │   │   ├── etl_full.py
-│   │   └── query_optimization.sql
+│   │   ├── query_optimization.sql
+│   │   └── 2.4_Dashboard.pbix      # Task 2.4 Power BI Dashboard
 │   ├── 03_big_data/                # Pillar 3 work
 │   │   ├── spark_pipeline.py
 │   │   ├── kafka_streaming.py
 │   │   └── airflow_dag.py
 │   ├── 04_infrastructure/          # Pillar 4 work
 │   │   ├── Dockerfile
-│   │   ├── data_governance.md
+│   │   ├── 4.3_data_governance_document.md # Task 4.3 Governance Document
 │   │   └── dq_framework.py
 │   └── SUBMISSION_NOTES.md         # Your summary, assumptions, decisions
 │

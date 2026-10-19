@@ -127,9 +127,10 @@ duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_v
 duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
 ```
 
-### 6.4 Power BI Dashboard
-Open in Power BI Desktop (Windows):
+### 6.4 Task 2.4 — Visualization & Power BI Dashboard
+The executive project spend performance dashboard is present in:
 - `solutions/submissions/Akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`
+Open directly in Power BI Desktop (Windows) to interact with KPI cards, spend trajectories, and dynamic slicers.
 
 ---
 
@@ -214,11 +215,11 @@ This executes all 5 stages sequentially using an internal mock execution context
 python "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
 ```
 **Artifacts Generated:**
-Markdown quality reports written to `outputs/results/Akhilesh/04_infrastructure/`:
-- `dq_report_projects.md`
-- `dq_report_employees.md`
-- `dq_report_transactions.md`
-- `dq_report_employees_salary_history.md`
+Markdown and JSON quality reports written to `outputs/results/Akhilesh/04_infrastructure/`:
+- `dq_report_projects.md` & `dq_report_projects.json`
+- `dq_report_employees.md` & `dq_report_employees.json`
+- `dq_report_transactions.md` & `dq_report_transactions.json`
+- `dq_report_employees_salary_history.md` & `dq_report_employees_salary_history.json`
 
 ### 8.2 Containerized ETL Execution (Task 4.1)
 
@@ -246,10 +247,10 @@ docker-compose run etl
   docker run --rm -v "$(pwd)/outputs:/app/outputs" presight-etl:latest
   ```
 
-### 8.3 Data Governance Documentation
+### 8.3 Task 4.3 — Data Governance Document
 Review the comprehensive 45-column compliance document (UAE PDPL & GDPR):
-- Primary artifact: `outputs/data_governance_document.md`
 - Source file: `solutions/submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md`
+- Output artifact: `outputs/results/Akhilesh/04_infrastructure/4.3_data_governance_document.md`
 
 ---
 
@@ -260,7 +261,6 @@ All solution artifacts are organized by pillar:
 - `outputs/results/Akhilesh/02_sql_and_viz/`
 - `outputs/results/Akhilesh/03_big_data/`
 - `outputs/results/Akhilesh/04_infrastructure/`
-- `outputs/data_governance_document.md`
 
 ---
 

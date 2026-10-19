@@ -1,0 +1,101 @@
+{
+  "generated_at": "2026-10-19T14:10:27.391310",
+  "report_name": "dq_report_projects",
+  "summary": {
+    "checks_run": 9,
+    "checks_passed": 7,
+    "checks_failed": 2
+  },
+  "checks": [
+    {
+      "check": "completeness",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Measures how much of the table is populated across all cells.",
+      "metric_name": "completeness",
+      "metric_value": "91.95%",
+      "expected": "At least 90.00% populated"
+    },
+    {
+      "check": "primary_key:project_id",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks that the business key is present once per row.",
+      "metric_name": "null_or_duplicate_rows_in_project_id",
+      "metric_value": "0",
+      "expected": "Zero nulls and zero duplicates"
+    },
+    {
+      "check": "numeric_range:budget",
+      "dataset": "projects",
+      "passed": false,
+      "failed_rows": 32,
+      "details": "Checks whether numeric values fall inside the expected business range.",
+      "metric_name": "budget",
+      "metric_value": "0..10000000",
+      "expected": "Values between 0 and 10000000"
+    },
+    {
+      "check": "numeric_range:actual_cost",
+      "dataset": "projects",
+      "passed": false,
+      "failed_rows": 60,
+      "details": "Checks whether numeric values fall inside the expected business range.",
+      "metric_name": "actual_cost",
+      "metric_value": "0..10000000",
+      "expected": "Values between 0 and 10000000"
+    },
+    {
+      "check": "valid_date:start_date",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the date can be parsed correctly.",
+      "metric_name": "start_date",
+      "metric_value": "435 valid / 0 invalid",
+      "expected": "Valid date values"
+    },
+    {
+      "check": "valid_date:end_date",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the date can be parsed correctly.",
+      "metric_name": "end_date",
+      "metric_value": "214 valid / 0 invalid",
+      "expected": "Valid date values"
+    },
+    {
+      "check": "before:start_date:end_date",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks that the first date happens before the second date.",
+      "metric_name": "start_date <= end_date",
+      "metric_value": "0 bad rows",
+      "expected": "start_date must be on or before end_date"
+    },
+    {
+      "check": "non_negative:actual_cost",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks that values are not below zero.",
+      "metric_name": "actual_cost",
+      "metric_value": "0 negative rows",
+      "expected": "Zero negative values"
+    },
+    {
+      "check": "foreign_key:project_manager_id",
+      "dataset": "projects",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the reference key exists in the related table.",
+      "metric_name": "project_manager_id",
+      "metric_value": "0 missing rows",
+      "expected": "Match values in employees.employee_id"
+    }
+  ]
+}

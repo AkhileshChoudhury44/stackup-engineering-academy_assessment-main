@@ -8,7 +8,7 @@ Each row below explains what was tested, the measured value, the expected rule, 
 
 | check | dataset | passed | failed_rows | details | metric_name | metric_value | expected |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| completeness | employees | True | 10 | Measures how much of the table is populated across all cells. | completeness | 99.92% | At least 85.00% populated |
+| completeness | employees | True | 0 | Measures how much of the table is populated across all cells. | completeness | 99.92% | At least 85.00% populated |
 | primary_key:employee_id | employees | True | 0 | Checks that the business key is present once per row. | null_or_duplicate_rows_in_employee_id | 0 | Zero nulls and zero duplicates |
 | numeric_range:salary | employees | True | 0 | Checks whether numeric values fall inside the expected business range. | salary | 1000..250000 | Values between 1000 and 250000 |
 | numeric_range:years_experience | employees | False | 5 | Checks whether numeric values fall inside the expected business range. | years_experience | 0..50 | Values between 0 and 50 |

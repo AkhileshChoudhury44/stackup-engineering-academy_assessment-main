@@ -5,7 +5,7 @@
             "type": "file",
             "path": "./presight_warehouse.duckdb",
             "readOnly": false,
-            "attached": false
+            "attached": true
         }
     ],
     "workbench.editorAssociations": {

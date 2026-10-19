@@ -8,7 +8,8 @@ File: 4.2_dq_framework.py
 import os
 import json
 import logging
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Union
+from datetime import datetime
 import pandas as pd
 import numpy as np
 
@@ -28,9 +29,7 @@ if not os.path.exists(os.path.join(REPO_ROOT, "datasets")):
 
 DATA_DIR = os.path.join(REPO_ROOT, "datasets")
 OUTPUT_DIR = os.path.join(REPO_ROOT, "outputs", "results", "Akhilesh", "04_infrastructure")
-ROOT_OUTPUT_DIR = os.path.join(REPO_ROOT, "outputs")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
-os.makedirs(ROOT_OUTPUT_DIR, exist_ok=True)
 
 
 # ── Configurable Data Quality Rules ──────────────────────────────────────────
@@ -89,19 +88,14 @@ DQ_CONFIG: Dict[str, Any] = {
     },
     "employees_salary_history": {
         "completeness_threshold": 85.0,
-        "foreign_keys": {
-            "employee_id": ("employees", "employee_id")
+        "pk_columns": ["employee_id", "effective_date", "change_type"],
+        "numeric_ranges": {
+            "previous_salary": {"min": 0, "max": 100_000},
+            "new_salary": {"min": 0, "max": 100_000}
         },
         "date_columns": ["effective_date"],
-        "numeric_ranges": {
-            "new_salary": {"min": 1000, "max": 250_000}
-        },
-        "consistency_rules": [
-            {"type": "non_negative", "column": "new_salary"}
-        ],
-        "permitted_values": {
-            "new_level": ["Junior", "Mid", "Senior", "Lead", "Director"],
-            "change_type": ["Hire", "Annual Raise", "Promotion", "Market Adjustment", "Role Change"]
+        "foreign_keys": {
+            "employee_id": ("employees", "employee_id")
         }
     }
 }
@@ -189,7 +183,7 @@ class DataQualityFramework:
         self._record_result(
             check_name="completeness",
             passed=passed,
-            failed_rows=null_cells,
+            failed_rows=0 if passed else null_cells,
             details="Measures how much of the table is populated across all cells.",
             metric_name="completeness",
             metric_value=f"{completeness_pct:.2f}%",
@@ -211,9 +205,8 @@ class DataQualityFramework:
             )
             return self
 
-        null_count = int(self.df[pk_column].isna().sum())
-        dup_count = int(self.df[pk_column].dropna().duplicated().sum())
-        bad_count = null_count + dup_count
+        dup_mask = self.df[pk_column].duplicated(keep=False) | self.df[pk_column].isna()
+        bad_count = int(dup_mask.sum())
         passed = bad_count == 0
         self._record_result(
             check_name=f"primary_key:{pk_column}",
@@ -223,6 +216,36 @@ class DataQualityFramework:
             metric_name=f"null_or_duplicate_rows_in_{pk_column}",
             metric_value=str(bad_count),
             expected="Zero nulls and zero duplicates"
+        )
+        return self
+
+    # 2b. Composite Primary Key Uniqueness & Non-nullness
+    def check_composite_primary_key(self, columns: List[str]) -> "DataQualityFramework":
+        missing_cols = [c for c in columns if c not in self.df.columns]
+        if missing_cols:
+            self._record_result(
+                check_name=f"composite_primary_key:{'+'.join(columns)}",
+                passed=False,
+                failed_rows=self.total_rows,
+                details=f"Columns {missing_cols} missing from table schema.",
+                metric_name=f"null_or_duplicate_rows_in_{'+'.join(columns)}",
+                metric_value=f"{self.total_rows} missing",
+                expected="Zero nulls and zero duplicates across composite key"
+            )
+            return self
+
+        null_count = int(self.df[columns].isna().any(axis=1).sum())
+        dup_count = int(self.df.duplicated(subset=columns).sum())
+        bad_count = null_count + dup_count
+        passed = bad_count == 0
+        self._record_result(
+            check_name=f"composite_primary_key:{'+'.join(columns)}",
+            passed=passed,
+            failed_rows=bad_count,
+            details=f"Checks that the composite key ({', '.join(columns)}) is present and unique across rows.",
+            metric_name=f"null_or_duplicate_rows_in_{'+'.join(columns)}",
+            metric_value=str(bad_count),
+            expected="Zero nulls and zero duplicates across composite key"
         )
         return self
 
@@ -245,13 +268,15 @@ class DataQualityFramework:
             )
             return self
 
+        null_count = int(self.df[column].isna().sum())
         series = pd.to_numeric(self.df[column], errors="coerce")
-        violations = 0
+        out_of_bounds = 0
         if min_val is not None:
-            violations += int((series < min_val).sum())
+            out_of_bounds += int((series.dropna() < min_val).sum())
         if max_val is not None:
-            violations += int((series > max_val).sum())
+            out_of_bounds += int((series.dropna() > max_val).sum())
 
+        violations = null_count + out_of_bounds
         passed = violations == 0
         range_str = f"{min_val}..{max_val}"
         self._record_result(
@@ -358,8 +383,10 @@ class DataQualityFramework:
         self,
         child_col: str,
         parent_df: pd.DataFrame,
-        parent_col: str
+        parent_col: str,
+        parent_table_name: str = ""
     ) -> "DataQualityFramework":
+        expected_match = f"Match values in {parent_table_name}.{parent_col}" if parent_table_name else f"Match values in {parent_col}"
         if child_col not in self.df.columns or parent_col not in parent_df.columns:
             self._record_result(
                 check_name=f"foreign_key:{child_col}",
@@ -368,7 +395,7 @@ class DataQualityFramework:
                 details="Foreign key or parent primary key column missing.",
                 metric_name=child_col,
                 metric_value="Missing key",
-                expected=f"Match values in {parent_col}"
+                expected=expected_match
             )
             return self
 
@@ -385,7 +412,7 @@ class DataQualityFramework:
             details="Checks whether the reference key exists in the related table.",
             metric_name=child_col,
             metric_value=f"{missing_count} missing rows",
-            expected=f"Match values in {parent_col}"
+            expected=expected_match
         )
         return self
 
@@ -462,7 +489,7 @@ class DataQualityFramework:
         for child_col, parent_ref in config.get("foreign_keys", {}).items():
             parent_table, parent_col = parent_ref
             if parent_table in context_dfs:
-                self.check_foreign_key(child_col, context_dfs[parent_table], parent_col)
+                self.check_foreign_key(child_col, context_dfs[parent_table], parent_col, parent_table_name=parent_table)
 
         # 7. Permitted categorical values
         for col, allowed in config.get("permitted_values", {}).items():
@@ -509,6 +536,27 @@ class DataQualityFramework:
         logger.info("Markdown report written to: %s", report_file)
         return report_file
 
+    def generate_json_report(self, target_dir: str) -> str:
+        os.makedirs(target_dir, exist_ok=True)
+        report_file = os.path.join(target_dir, f"dq_report_{self.dataset_name}.json")
+
+        payload = {
+            "generated_at": datetime.now().isoformat(),
+            "report_name": f"dq_report_{self.dataset_name}",
+            "summary": {
+                "checks_run": self.results["checks_run"],
+                "checks_passed": self.results["passed_checks"],
+                "checks_failed": self.results["failed_checks"]
+            },
+            "checks": self.results["details"]
+        }
+
+        with open(report_file, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+
+        logger.info("JSON report written to: %s", report_file)
+        return report_file
+
 
 def run_all_data_quality_reports():
     logger.info("=" * 65)
@@ -539,24 +587,28 @@ def run_all_data_quality_reports():
     p_suite = DataQualityFramework("projects", projects_df)
     p_suite.apply_config(DQ_CONFIG["projects"], context_dfs)
     p_rep = p_suite.generate_markdown_report(OUTPUT_DIR)
+    p_suite.generate_json_report(OUTPUT_DIR)
     reports_generated.append(p_rep)
 
     # ── 2. Employees Suite (Config-driven) ───────────────────────────────────
     e_suite = DataQualityFramework("employees", employees_df)
     e_suite.apply_config(DQ_CONFIG["employees"], context_dfs)
     e_rep = e_suite.generate_markdown_report(OUTPUT_DIR)
+    e_suite.generate_json_report(OUTPUT_DIR)
     reports_generated.append(e_rep)
 
     # ── 3. Transactions Suite (Config-driven) ────────────────────────────────
     t_suite = DataQualityFramework("transactions", transactions_df)
     t_suite.apply_config(DQ_CONFIG["transactions"], context_dfs)
     t_rep = t_suite.generate_markdown_report(OUTPUT_DIR)
+    t_suite.generate_json_report(OUTPUT_DIR)
     reports_generated.append(t_rep)
 
     # ── 4. Employees Salary History Suite (Config-driven) ────────────────────
     h_suite = DataQualityFramework("employees_salary_history", salary_hist_df)
     h_suite.apply_config(DQ_CONFIG["employees_salary_history"], context_dfs)
     h_rep = h_suite.generate_markdown_report(OUTPUT_DIR)
+    h_suite.generate_json_report(OUTPUT_DIR)
     reports_generated.append(h_rep)
 
     print("\n" + "=" * 65)

@@ -59,7 +59,7 @@ CREATE TABLE IF NOT EXISTS dim_project (
     actual_cost NUMERIC(15, 2) DEFAULT 0.0,
     budget_variance NUMERIC(15, 2) DEFAULT 0.0,
     is_over_budget BOOLEAN DEFAULT FALSE,
-    budget_utilisation_pct NUMERIC(6, 2) DEFAULT 0.0,
+    budget_utilisation_pct NUMERIC(12, 2) DEFAULT 0.0,
     risk_level VARCHAR(20) DEFAULT 'Low',   -- High, Medium, Low
     priority VARCHAR(50),
     region VARCHAR(100),
@@ -156,7 +156,18 @@ CREATE INDEX IF NOT EXISTS idx_fact_txn_vendor ON fact_transactions(vendor_key);
 -- ===========================================================================
 
 -- 1. Populate dim_date (2020 through 2026)
-INSERT INTO dim_date
+INSERT INTO dim_date (
+    date_key,
+    full_date,
+    year,
+    quarter,
+    month,
+    month_name,
+    week,
+    day,
+    day_of_week,
+    is_weekend
+)
 SELECT
     CAST(strftime(d, '%Y%m%d') AS INT) AS date_key,
     CAST(d AS DATE) AS full_date,
@@ -171,16 +182,35 @@ SELECT
 FROM (
     SELECT UNNEST(generate_series(DATE '2020-01-01', DATE '2026-12-31', INTERVAL '1 DAY')) AS d
 ) cal
-ON CONFLICT (date_key) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- 2. Populate dim_project
-INSERT INTO dim_project
-SELECT
-    ROW_NUMBER() OVER () AS project_key,
+INSERT INTO dim_project (
+    project_key,
     project_id,
     project_name,
     department,
-    TRIM(status) AS status,
+    status,
+    status_category,
+    start_date,
+    end_date,
+    duration_days,
+    budget,
+    actual_cost,
+    budget_variance,
+    is_over_budget,
+    budget_utilisation_pct,
+    risk_level,
+    priority,
+    region,
+    project_manager_id
+)
+SELECT
+    ROW_NUMBER() OVER (ORDER BY project_id) AS project_key,
+    project_id,
+    COALESCE(project_name, 'Unnamed Project') AS project_name,
+    COALESCE(department, 'General') AS department,
+    COALESCE(TRIM(status), 'Unknown') AS status,
     CASE 
         WHEN TRIM(status) = 'In Progress' THEN 'Active'
         WHEN TRIM(status) = 'Completed' THEN 'Closed'
@@ -207,65 +237,27 @@ SELECT
     region,
     project_manager_id
 FROM read_csv_auto('datasets/projects.csv')
-ON CONFLICT (project_id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- 3. Populate dim_employee with Pure SQL SCD Type 2 History
 -- Combines historical snapshots from employees_salary_history.csv with current state from employees.csv
-WITH history_versions AS (
-    SELECT 
-        h.employee_id, 
-        COALESCE(e.full_name, 'Staff Member') AS full_name, 
-        COALESCE(e.email, 'unknown@presight.ai') AS email, 
-        e.department,
-        h.new_role AS role, 
-        h.new_level AS level, 
-        CAST(h.new_salary AS NUMERIC(12,2)) AS salary,
-        e.manager_id, 
-        COALESCE(e.region, 'Abu Dhabi') AS region, 
-        COALESCE(TRY_CAST(e.years_experience AS INT), 0) AS years_experience, 
-        CAST(h.effective_date AS DATE) AS valid_from,
-        COALESCE(h.change_reason, 'Historical Revision') AS change_reason, 
-        FALSE AS is_current
-    FROM read_csv_auto('datasets/employees_salary_history.csv') h 
-    JOIN read_csv_auto('datasets/employees.csv') e USING (employee_id)
-),
-latest_history AS (
-    SELECT 
-        employee_id, 
-        MAX(CAST(effective_date AS DATE)) AS latest_effective_date
-    FROM read_csv_auto('datasets/employees_salary_history.csv') 
-    GROUP BY employee_id
-),
-current_versions AS (
-    SELECT 
-        e.employee_id, 
-        e.full_name, 
-        e.email, 
-        e.department, 
-        e.role, 
-        e.level,
-        CAST(e.salary AS NUMERIC(12,2)) AS salary, 
-        e.manager_id, 
-        e.region, 
-        ABS(COALESCE(TRY_CAST(e.years_experience AS INT), 0)) AS years_experience,
-        COALESCE(h.latest_effective_date + INTERVAL '1 DAY', TRY_CAST(e.hire_date AS DATE), DATE '2020-01-01') AS valid_from,
-        'Current Position' AS change_reason, 
-        TRUE AS is_current
-    FROM read_csv_auto('datasets/employees.csv') e 
-    LEFT JOIN latest_history h USING (employee_id)
-),
-versions AS (
-    SELECT * FROM history_versions 
-    UNION ALL 
-    SELECT * FROM current_versions
-),
-dated AS (
-    SELECT 
-        *, 
-        LEAD(valid_from) OVER (PARTITION BY employee_id ORDER BY valid_from, is_current) AS next_valid_from
-    FROM versions
+INSERT INTO dim_employee (
+    employee_key,
+    employee_id,
+    full_name,
+    email,
+    department,
+    role,
+    level,
+    salary,
+    manager_id,
+    region,
+    years_experience,
+    valid_from,
+    valid_to,
+    is_current,
+    change_reason
 )
-INSERT INTO dim_employee
 SELECT 
     ROW_NUMBER() OVER (ORDER BY employee_id, valid_from, is_current) AS employee_key,
     employee_id, 
@@ -275,33 +267,82 @@ SELECT
     role, 
     level, 
     salary, 
-    manager_id,
+    manager_id, 
     region, 
     years_experience, 
-    valid_from,
-    COALESCE(next_valid_from, DATE '9999-12-31') AS valid_to,
+    CAST(valid_from AS DATE) AS valid_from, 
+    CAST(COALESCE(next_valid_from, DATE '9999-12-31') AS DATE) AS valid_to,
     next_valid_from IS NULL AS is_current, 
     change_reason
-FROM dated
-ON CONFLICT (employee_key) DO NOTHING;
+FROM (
+    SELECT 
+        *, 
+        LEAD(valid_from) OVER (PARTITION BY employee_id ORDER BY valid_from, is_current) AS next_valid_from
+    FROM (
+        SELECT 
+            h.employee_id, 
+            COALESCE(e.full_name, 'Staff Member') AS full_name, 
+            COALESCE(e.email, 'unknown@presight.ai') AS email, 
+            COALESCE(e.department, 'Engineering') AS department,
+            COALESCE(h.new_role, 'Staff') AS role, 
+            COALESCE(h.new_level, 'Mid') AS level, 
+            COALESCE(TRY_CAST(h.new_salary AS NUMERIC(12,2)), 0.0) AS salary,
+            e.manager_id, 
+            COALESCE(e.region, 'Abu Dhabi') AS region, 
+            COALESCE(TRY_CAST(e.years_experience AS INT), 0) AS years_experience, 
+            CAST(h.effective_date AS DATE) AS valid_from,
+            COALESCE(h.change_reason, 'Historical Revision') AS change_reason, 
+            FALSE AS is_current
+        FROM read_csv_auto('datasets/employees_salary_history.csv') h 
+        LEFT JOIN read_csv_auto('datasets/employees.csv') e ON h.employee_id = e.employee_id
+
+        UNION ALL 
+
+        SELECT 
+            e.employee_id, 
+            COALESCE(e.full_name, 'Staff Member') AS full_name, 
+            COALESCE(e.email, 'unknown@presight.ai') AS email, 
+            COALESCE(e.department, 'Engineering') AS department, 
+            COALESCE(e.role, 'Staff') AS role, 
+            COALESCE(e.level, 'Mid') AS level, 
+            COALESCE(TRY_CAST(e.salary AS NUMERIC(12,2)), 0.0) AS salary, 
+            e.manager_id, 
+            COALESCE(e.region, 'Abu Dhabi') AS region, 
+            ABS(COALESCE(TRY_CAST(e.years_experience AS INT), 0)) AS years_experience,
+            CAST(COALESCE(CAST(h.latest_effective_date + INTERVAL '1 DAY' AS DATE), TRY_CAST(e.hire_date AS DATE), DATE '2020-01-01') AS DATE) AS valid_from,
+            'Current Position' AS change_reason, 
+            TRUE AS is_current
+        FROM read_csv_auto('datasets/employees.csv') e 
+        LEFT JOIN (
+            SELECT 
+                employee_id, 
+                MAX(CAST(effective_date AS DATE)) AS latest_effective_date
+            FROM read_csv_auto('datasets/employees_salary_history.csv') 
+            GROUP BY employee_id
+        ) h ON e.employee_id = h.employee_id
+    ) versions
+) dated
+ON CONFLICT DO NOTHING;
 
 -- 4. Populate dim_vendor
-INSERT INTO dim_vendor
+INSERT INTO dim_vendor (vendor_key, vendor_id, vendor_name)
 SELECT
-    ROW_NUMBER() OVER () AS vendor_key,
+    ROW_NUMBER() OVER (ORDER BY vendor_id) AS vendor_key,
     vendor_id,
     vendor_name
 FROM (
-    SELECT DISTINCT vendor_id, vendor_name
+    SELECT DISTINCT 
+        vendor_id, 
+        COALESCE(vendor_name, 'Unknown Vendor') AS vendor_name
     FROM read_json_auto('datasets/transactions.json')
-    WHERE vendor_id IS NOT NULL
+    WHERE vendor_id IS NOT NULL AND TRIM(vendor_id) != ''
 ) v
-ON CONFLICT (vendor_id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- 5. Populate bridge_employee_project
-INSERT INTO bridge_employee_project
+INSERT INTO bridge_employee_project (bridge_key, project_key, employee_key, role_in_project, allocation_pct)
 SELECT
-    ROW_NUMBER() OVER () AS bridge_key,
+    ROW_NUMBER() OVER (ORDER BY p.project_key, e.employee_key) AS bridge_key,
     p.project_key,
     e.employee_key,
     'Project Manager' AS role_in_project,
@@ -310,14 +351,28 @@ FROM dim_project p
 INNER JOIN dim_employee e
     ON p.project_manager_id = e.employee_id
     AND e.is_current = TRUE
-ON CONFLICT (bridge_key) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- 6. Populate fact_transactions
 -- Critical Architectural Fix: Join dim_employee using [valid_from, valid_to) closed-open interval.
 -- NEVER use BETWEEN on end-exclusive date intervals, which caused 29 duplicated records.
-INSERT INTO fact_transactions
+INSERT INTO fact_transactions (
+    transaction_key,
+    transaction_id,
+    project_key,
+    employee_key,
+    vendor_key,
+    date_key,
+    amount,
+    currency,
+    amount_aed,
+    category,
+    payment_status,
+    invoice_ref,
+    is_approved
+)
 SELECT
-    ROW_NUMBER() OVER () AS transaction_key,
+    ROW_NUMBER() OVER (ORDER BY t.transaction_id) AS transaction_key,
     t.transaction_id,
     p.project_key,
     COALESCE(e.employee_key, 1) AS employee_key,
@@ -326,8 +381,8 @@ SELECT
     COALESCE(TRY_CAST(t.amount AS NUMERIC(15,2)), 0.0) AS amount,
     COALESCE(t.currency, 'AED') AS currency,
     COALESCE(TRY_CAST(t.amount AS NUMERIC(15,2)), 0.0) AS amount_aed,
-    t.category,
-    t.payment_status,
+    COALESCE(t.category, 'General') AS category,
+    COALESCE(t.payment_status, 'Pending') AS payment_status,
     t.invoice_ref,
     CASE WHEN t.approved_by IS NOT NULL AND TRIM(t.approved_by) NOT IN ('', 'None', 'nan') THEN TRUE ELSE FALSE END AS is_approved
 FROM read_json_auto('datasets/transactions.json') t
@@ -341,7 +396,7 @@ LEFT JOIN dim_employee e
     ON t.approved_by = e.employee_id
     AND TRY_CAST(t.transaction_date AS DATE) >= e.valid_from
     AND TRY_CAST(t.transaction_date AS DATE) < e.valid_to
-ON CONFLICT (transaction_id) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 
 -- ===========================================================================
@@ -387,3 +442,23 @@ INNER JOIN dim_employee b
     AND a.employee_key < b.employee_key
 WHERE a.valid_from < b.valid_to
   AND a.valid_to > b.valid_from;
+
+
+-- ===========================================================================
+-- SECTION 4 — Schema Verification & Summary
+-- ===========================================================================
+CHECKPOINT;
+
+SHOW TABLES;
+
+SELECT 'dim_date' AS table_name, count(*) AS row_count FROM dim_date
+UNION ALL
+SELECT 'dim_project', count(*) FROM dim_project
+UNION ALL
+SELECT 'dim_employee', count(*) FROM dim_employee
+UNION ALL
+SELECT 'dim_vendor', count(*) FROM dim_vendor
+UNION ALL
+SELECT 'bridge_employee_project', count(*) FROM bridge_employee_project
+UNION ALL
+SELECT 'fact_transactions', count(*) FROM fact_transactions;

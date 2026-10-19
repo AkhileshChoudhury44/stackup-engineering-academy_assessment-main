@@ -18,12 +18,13 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 | **Pillar 2** | **2.1** | Six analytical business queries with window functions & SCD2 current flags | [`02_sql_and_viz/2.2_queries.sql`](02_sql_and_viz/2.2_queries.sql) | **Verified** |
 | | **2.2** | Full 50K transactions ETL with dimensional enrichment in ~1.5s (< 30s SLA) | [`02_sql_and_viz/2.1_etl_full.py`](02_sql_and_viz/2.1_etl_full.py) | **Verified** |
 | | **2.3** | Query optimization with EXPLAIN bottleneck breakdown, CTE isolation & composite indexing | [`02_sql_and_viz/2.3_Explain.sql`](02_sql_and_viz/2.3_Explain.sql) | **Verified** |
+| | **2.4** | Executive Power BI Project Spend Performance Dashboard (`.pbix`) with KPIs, spend trends, & slicers | [`02_sql_and_viz/2.4_Dashboard.pbix`](02_sql_and_viz/2.4_Dashboard.pbix) | **Verified** |
 | **Pillar 3** | **3.1** | PySpark distributed pipeline (100K events → 5 Parquet tables), explicit UTC timezone & 1:1 escalation matching | [`03_big_data/3.1_spark_events_pipeline.py`](03_big_data/3.1_spark_events_pipeline.py) | **Verified** |
 | | **3.2** | Kafka streaming with 50ms throughput simulation & Critical escalation topic routing | [`03_big_data/3.2_kafka_streaming.py`](03_big_data/3.2_kafka_streaming.py) | **Verified** |
 | | **3.3** | Airflow DAG with meaningful pre-clean DQ gate, real ETL transformations (no dropna shortcuts) | [`03_big_data/3.3_airflow_dag.py`](03_big_data/3.3_airflow_dag.py) | **Verified** |
 | **Pillar 4** | **4.1** | Multi-stage Docker containerization with pinned minimal dependencies (< 250MB) | [`04_infrastructure/4.1_Dockerfile`](04_infrastructure/4.1_Dockerfile) | **Verified** |
-| | **4.2** | Enterprise Data Governance Document cataloging all 45 canonical columns (UAE PDPL & GDPR) | [`04_infrastructure/4.3_data_governance_document.md`](04_infrastructure/4.3_data_governance_document.md) | **Verified** |
-| | **4.3** | Configurable Data Quality Framework across 6 dimensions on raw and transformed data | [`04_infrastructure/4.2_dq_framework.py`](04_infrastructure/4.2_dq_framework.py) | **Verified** |
+| | **4.2** | Configurable Data Quality Framework across 6 dimensions writing reports to `outputs/results/Akhilesh/04_infrastructure/` | [`04_infrastructure/4.2_dq_framework.py`](04_infrastructure/4.2_dq_framework.py) | **Verified** |
+| | **4.3** | Enterprise Data Governance Document cataloging all 45 canonical columns (UAE PDPL & GDPR) | [`04_infrastructure/4.3_data_governance_document.md`](04_infrastructure/4.3_data_governance_document.md) | **Verified** |
 
 ---
 
@@ -54,13 +55,25 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 * **Business Pre-Clean Quality Gate:** Evaluates raw ingestion data on critical business attributes (uniqueness, salary positivity, valid level enumerations, non-negative transaction amounts) BEFORE transformations run.
 * **Full ETL Execution:** Executes genuine vectorized business transformations rather than naive `dropna()` shortcuts, persisting validated clean files into output storage.
 
-### 2.5 Complete 45-Column Data Governance Framework (Task 4.2)
+### 2.5 Complete 45-Column Data Governance Framework (Task 4.3)
+* **File Location:** [`solutions/submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md`](04_infrastructure/4.3_data_governance_document.md) (mirrored in `outputs/results/Akhilesh/04_infrastructure/4.3_data_governance_document.md`).
 * **Zero Phantom Fields, Complete Coverage:** Catalogs all **45 canonical columns** across `projects.csv` (11), `employees.csv` (12), `transactions.json` (12), and `employees_salary_history.csv` (10).
-* **Regulatory Compliance:** Rigorous alignment with UAE Federal Decree Law No. 45/2021 (UAE PDPL), EU GDPR, and statutory 10-year retention policies for payroll and financial records.
+* **Regulatory Compliance:** Rigorous alignment with UAE Federal Decree Law No. 45/2021 (UAE PDPL), EU GDPR, and statutory 10-year retention policies for payroll and financial records under UAE Labour Law.
+* **Architecture:** Complete 6-section governance dossier including RACI ownership matrix, 5-persona RBAC security model, and end-to-end data lineage diagrams (Mermaid & ASCII).
 
 ### 2.6 Minimal Pinned Docker Container & Compose Override (Task 4.1 Bonus)
 * Pinned lightweight dependencies in `solutions/submissions/Akhilesh/04_infrastructure/requirements.txt` (`pandas==2.2.2`, `numpy==1.26.4`, `pyarrow==15.0.2`, `duckdb==0.10.2`), reducing the multi-stage container footprint from > 2 GB down to < 250 MB.
 * **Docker Compose Override (`docker-compose.override.yml`):** Added compose override allowing the entire ETL service to be launched via a single command: `docker-compose run etl`. Handles volume mounting directly to `./outputs` on the host.
+
+### 2.7 Executive Power BI Dashboard Visualization (Task 2.4)
+* **File Location:** [`solutions/submissions/Akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`](02_sql_and_viz/2.4_Dashboard.pbix).
+* **Visual Architecture & Requirements:** Fully interactive executive dashboard designed in Power BI Desktop featuring:
+  - **KPI Cards:** Total Budget, Total Actual Spend, % Over-Budget Projects, and Total Transaction Volume.
+  - **Bar Chart (Q1 Spend vs Budget):** Departmental budget performance highlighting over-budget departments.
+  - **Line Chart (Q5 Spend Trend):** Monthly category transaction trajectory with running total accumulation.
+  - **Top 10 Table:** Ranking top 10 projects by absolute budget variance.
+  - **Donut Chart (Q3 Vendor Concentration):** Top 5 vendors plus grouped 'Other' portfolio share.
+  - **Interactive Slicers:** Dynamic filtering by Region, Project Status, and Fiscal Year.
 
 ---
 
@@ -84,11 +97,14 @@ python "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
 duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
 
 # -------------------------------------------------------------
-# Pillar 2 — SQL & Data Visualization (Tasks 2.1, 2.2, 2.3)
+# Pillar 2 — SQL & Data Visualization (Tasks 2.1, 2.2, 2.3, 2.4)
 # -------------------------------------------------------------
 python solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py
 duckdb presight_warehouse.duckdb -f solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql
 duckdb presight_warehouse.duckdb -f solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql
+
+# Task 2.4: Power BI Dashboard
+# Open solutions/submissions/Akhilesh/02_sql_and_viz/2.4_Dashboard.pbix in Power BI Desktop
 
 # -------------------------------------------------------------
 # Pillar 3 — Big Data Processing (Tasks 3.1 & 3.2)
@@ -97,12 +113,17 @@ python solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py
 python solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py --mode both --max 1000
 
 # -------------------------------------------------------------
-# Pillar 4 — Infrastructure & Data Quality (Tasks 4.1 & 4.3)
+# Pillar 4 — Infrastructure, DQ & Governance (Tasks 4.1, 4.2, 4.3)
 # -------------------------------------------------------------
+# Task 4.2: Data Quality Framework (reports written exclusively to outputs/results/Akhilesh/04_infrastructure/)
 python solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py
+
+# Task 4.1: Containerized ETL
 docker build -f solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile -t presight-etl:latest .
 docker run --rm -v "${PWD}/outputs:/app/outputs" presight-etl:latest
-
 # Or run using Docker Compose override (Task 4.1 Bonus):
 docker-compose run etl
+
+# Task 4.3: Data Governance Document (45 canonical columns, UAE PDPL & GDPR)
+# Review solutions/submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md
 ```

@@ -1,0 +1,91 @@
+{
+  "generated_at": "2026-10-19T14:10:27.549960",
+  "report_name": "dq_report_transactions",
+  "summary": {
+    "checks_run": 8,
+    "checks_passed": 7,
+    "checks_failed": 1
+  },
+  "checks": [
+    {
+      "check": "completeness",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Measures how much of the table is populated across all cells.",
+      "metric_name": "completeness",
+      "metric_value": "97.68%",
+      "expected": "At least 95.00% populated"
+    },
+    {
+      "check": "primary_key:transaction_id",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks that the business key is present once per row.",
+      "metric_name": "null_or_duplicate_rows_in_transaction_id",
+      "metric_value": "0",
+      "expected": "Zero nulls and zero duplicates"
+    },
+    {
+      "check": "numeric_range:amount",
+      "dataset": "transactions",
+      "passed": false,
+      "failed_rows": 740,
+      "details": "Checks whether numeric values fall inside the expected business range.",
+      "metric_name": "amount",
+      "metric_value": "0.0..10000000.0",
+      "expected": "Values between 0.0 and 10000000.0"
+    },
+    {
+      "check": "valid_date:transaction_date",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the date can be parsed correctly.",
+      "metric_name": "transaction_date",
+      "metric_value": "50000 valid / 0 invalid",
+      "expected": "Valid date values"
+    },
+    {
+      "check": "non_negative:amount",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks that values are not below zero.",
+      "metric_name": "amount",
+      "metric_value": "0 negative rows",
+      "expected": "Zero negative values"
+    },
+    {
+      "check": "foreign_key:project_id",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the reference key exists in the related table.",
+      "metric_name": "project_id",
+      "metric_value": "0 missing rows",
+      "expected": "Match values in projects.project_id"
+    },
+    {
+      "check": "foreign_key:approved_by",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks whether the reference key exists in the related table.",
+      "metric_name": "approved_by",
+      "metric_value": "0 missing rows",
+      "expected": "Match values in employees.employee_id"
+    },
+    {
+      "check": "permitted_values:payment_status",
+      "dataset": "transactions",
+      "passed": true,
+      "failed_rows": 0,
+      "details": "Checks that values belong to the allowed category list ['Paid', 'Pending', 'Disputed', 'Cancelled'].",
+      "metric_name": "payment_status",
+      "metric_value": "0 invalid values",
+      "expected": "Values in ['Paid', 'Pending', 'Disputed', 'Cancelled']"
+    }
+  ]
+}

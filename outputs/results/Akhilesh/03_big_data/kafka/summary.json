@@ -1,5 +1,5 @@
 {
-  "run_at": "2026-10-10T19:33:23.393855+00:00",
+  "run_at": "2026-10-19T10:03:24.172777+00:00",
   "topic": "presight.project.events",
   "total_messages_consumed": 1000,
   "event_counts": {
