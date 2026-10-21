@@ -197,14 +197,14 @@ The pipeline can be executed in two modes: within the live Docker Airflow cluste
                                                            [end]
    ```
    - **Quality Gate:** If raw inputs contain duplicate primary keys, negative amounts, or unapproved domains, `validate_data_quality` halts the run immediately.
-   - **XCom Telemetry:** Passes extracted row counts across tasks and outputs `pipeline_report_<DATE>.txt` directly to `outputs/`.
+   - **XCom Telemetry:** Passes extracted row counts across tasks and generates exclusively `outputs/pipeline_report_<DATE>.txt` (per specification, intermediate CSV files are not generated).
 
 #### Option B: Standalone Local Simulation Runner (Quick Unit Test)
 To test and verify the complete DAG logic locally without running Docker:
 ```bash
 python "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
 ```
-This executes all 5 stages sequentially using an internal mock execution context, validates the DQ gate, performs vectorized transformations, and generates `pipeline_report_<DATE>.txt`.
+This executes all 5 stages sequentially using an internal mock execution context, validates the DQ gate, performs vectorized transformations in-memory, and generates solely `outputs/pipeline_report_<DATE>.txt`.
 
 ---
 

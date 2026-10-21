@@ -1,5 +1,5 @@
 {
-  "run_at": "2026-10-19T10:03:24.172777+00:00",
+  "run_at": "2026-10-19T19:32:31.831412+00:00",
   "topic": "presight.project.events",
   "total_messages_consumed": 1000,
   "event_counts": {
@@ -20,5 +20,5 @@
     "milestone_reached": 2
   },
   "critical_escalations_forwarded": 2,
-  "throughput_messages_per_second": 20.0
+  "throughput_messages_per_second": 19.99
 }

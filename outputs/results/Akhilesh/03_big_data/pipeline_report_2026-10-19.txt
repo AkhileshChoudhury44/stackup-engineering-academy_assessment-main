@@ -1,4 +1,3 @@
-
 =============================================================
 Presight Daily Enterprise ETL Pipeline Audit Report
 Execution Date: 2026-10-19
@@ -10,6 +9,9 @@ Record Volumes Processed:
   - Raw Projects Ingested:       500  --> Clean: 500
   - Raw Employees Ingested:      1000 --> Clean: 1000
   - Raw Transactions Ingested:   50000 --> Clean: 50000
+
+Files Written:
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\Dummy\stackup-engineering-academy_assessment-main\outputs\results\Akhilesh\03_big_data\pipeline_report_2026-10-19.txt
 
 Storage & Output Directory:
   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\Dummy\stackup-engineering-academy_assessment-main\outputs\results\Akhilesh\03_big_data

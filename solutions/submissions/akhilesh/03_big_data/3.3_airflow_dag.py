@@ -359,31 +359,18 @@ def task_transform_and_enrich(**context):
     context["ti"].xcom_push(key="clean_projects_count", value=len(p_df))
     context["ti"].xcom_push(key="clean_employees_count", value=len(e_df))
     context["ti"].xcom_push(key="clean_transactions_count", value=len(t_df))
-
-    # Persist clean intermediate DataFrames
-    p_df.to_csv(os.path.join(OUTPUT_DIR, "projects_clean.csv"), index=False)
-    e_df.to_csv(os.path.join(OUTPUT_DIR, "employees_clean.csv"), index=False)
-    t_df.to_csv(os.path.join(OUTPUT_DIR, "transactions_clean.csv"), index=False)
-    logger.info("Transformations complete: %d projects, %d employees, %d transactions written.",
+    logger.info("Transformations complete: %d projects, %d employees, %d transactions processed in-memory.",
                 len(p_df), len(e_df), len(t_df))
 
 
 def task_load_to_output(**context):
     """
-    Task 4: Output Persistence Audit.
-    Verifies that all required transformed CSV files exist on disk,
-    are non-empty, and are accessible for downstream consumption.
+    Task 4: Load / Output Destination Preparation.
+    Ensures the target outputs directory exists and prepares for pipeline reporting.
+    Per Task 3.3 specification, intermediate CSV files are not generated in outputs/.
     """
-    logger.info("Verifying output persistence in destination: %s", OUTPUT_DIR)
-    expected_files = ["projects_clean.csv", "employees_clean.csv", "transactions_clean.csv"]
-    for fname in expected_files:
-        fpath = os.path.join(OUTPUT_DIR, fname)
-        if not os.path.exists(fpath):
-            raise FileNotFoundError(f"Load Failure: Expected clean output missing at {fpath}")
-        fsize = os.path.getsize(fpath)
-        if fsize == 0:
-            raise ValueError(f"Load Failure: Generated output file is 0 bytes: {fpath}")
-        logger.info("Verified artifact: %s (Size: %d bytes)", fname, fsize)
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    logger.info("Destination directory ready: %s. No CSV output files created per Task 3.3 specification.", OUTPUT_DIR)
     return "LOAD_SUCCESS"
 
 
@@ -391,10 +378,15 @@ def task_generate_pipeline_report(**context):
     """
     Task 5: XCom-Driven Automated Audit Report Generation.
     Retrieves record counts and quality verdicts pushed by upstream tasks
-    and compiles an executive summary report saved to disk.
+    and compiles an executive summary report saved to disk in outputs/.
+    Only outputs/pipeline_report_{execution_date}.txt is generated.
     """
     ti = context["ti"]
-    exec_date = context.get("ds", datetime.now().strftime("%Y-%m-%d"))
+    exec_date = context.get("ds")
+    if not exec_date:
+        exec_date = datetime.now().strftime("%Y-%m-%d")
+
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
     report_file = os.path.join(OUTPUT_DIR, f"pipeline_report_{exec_date}.txt")
 
     # Pull metrics from upstream task XComs
@@ -408,8 +400,7 @@ def task_generate_pipeline_report(**context):
     
     dq_status = ti.xcom_pull(task_ids="validate_data_quality", key="dq_gate_status") or "UNKNOWN"
 
-    report_content = f"""
-=============================================================
+    report_content = f"""=============================================================
 Presight Daily Enterprise ETL Pipeline Audit Report
 Execution Date: {exec_date}
 Timezone: Asia/Dubai (GST, UTC+4)
@@ -420,6 +411,9 @@ Record Volumes Processed:
   - Raw Projects Ingested:       {raw_p}  --> Clean: {clean_p}
   - Raw Employees Ingested:      {raw_e} --> Clean: {clean_e}
   - Raw Transactions Ingested:   {raw_t} --> Clean: {clean_t}
+
+Files Written:
+  - {report_file}
 
 Storage & Output Directory:
   - {OUTPUT_DIR}
@@ -542,11 +536,11 @@ if __name__ == "__main__":
 
     # 3. Transform & Enrich
     task_transform_and_enrich(**context)
-    print(f"  [3/5 PASS] Transformations: Staged clean datasets to output directory.")
+    print(f"  [3/5 PASS] Transformations: In-memory processing complete, counts pushed to XCom.")
 
     # 4. Load & Target Persistence
     task_load_to_output(**context)
-    print(f"  [4/5 PASS] Load Verification: All clean output artifacts confirmed.")
+    print(f"  [4/5 PASS] Load Verification: Verified output destination directory.")
 
     # 5. Generate Report via XCom
     task_generate_pipeline_report(**context)

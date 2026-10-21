@@ -15,12 +15,12 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 | **Pillar 1** | **1.1** | Vectorized cleaning & 7 derived columns on `projects.csv` | [`submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py`](submissions/Akhilesh/01_foundations/1.1%261.3_etl_pipeline.py) | **Verified** |
 | | **1.2** | Star schema DDL with pure SQL SCD Type 2 `dim_employee` & closed-open interval joins | [`submissions/Akhilesh/01_foundations/1.2_data_model.sql`](submissions/Akhilesh/01_foundations/1.2_data_model.sql) | **Verified** |
 | | **1.3** | DQ detection & remediation on `employees.csv` with explicit audit flags & collision-free emails | [`submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py`](submissions/Akhilesh/01_foundations/1.1%261.3_etl_pipeline.py) | **Verified** |
-| **Pillar 2** | **2.1** | Six analytical business queries with window functions & SCD2 current flags | [`submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql`](submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql) | **Verified** |
+| **Pillar 2** | **2.1** | Six analytical business queries with window functions & SCD2 current flags querying Star Schema | [`submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql`](submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql) | **Verified** |
 | | **2.2** | Full 50K transactions ETL with dimensional enrichment in ~1.5s (< 30s SLA) | [`submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py`](submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py) | **Verified** |
 | | **2.3** | Query optimization with EXPLAIN bottleneck breakdown, CTE isolation & composite indexing | [`submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql`](submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql) | **Verified** |
 | **Pillar 3** | **3.1** | PySpark distributed pipeline (100K events → 5 Parquet tables), explicit UTC timezone & 1:1 escalation matching | [`submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py`](submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py) | **Verified** |
 | | **3.2** | Kafka streaming with 50ms throughput simulation & Critical escalation topic routing | [`submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py`](submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py) | **Verified** |
-| | **3.3** | Airflow DAG with meaningful pre-clean DQ gate, real ETL transformations (no dropna shortcuts) | [`submissions/Akhilesh/03_big_data/3.3_airflow_dag.py`](submissions/Akhilesh/03_big_data/3.3_airflow_dag.py) | **Verified** |
+| | **3.3** | Airflow DAG with DQ gate, in-memory transformations, and XCom audit report (no intermediate CSVs) | [`submissions/Akhilesh/03_big_data/3.3_airflow_dag.py`](submissions/Akhilesh/03_big_data/3.3_airflow_dag.py) | **Verified** |
 | **Pillar 4** | **4.1** | Multi-stage Docker containerization with pinned minimal dependencies (< 250MB) | [`submissions/Akhilesh/04_infrastructure/4.1_Dockerfile`](submissions/Akhilesh/04_infrastructure/4.1_Dockerfile) | **Verified** |
 | | **4.2** | Enterprise Data Governance Document cataloging all 45 canonical columns (UAE PDPL & GDPR) | [`submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md`](submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md) | **Verified** |
 | | **4.3** | Configurable Data Quality Framework across 6 dimensions on raw and transformed data | [`submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py`](submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py) | **Verified** |
@@ -52,7 +52,7 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 
 ### 2.4 Production Airflow Orchestration (Task 3.3)
 * **Business Pre-Clean Quality Gate:** Evaluates raw ingestion data on critical business attributes (uniqueness, salary positivity, valid level enumerations, non-negative transaction amounts) BEFORE transformations run.
-* **Full ETL Execution:** Executes genuine vectorized business transformations rather than naive `dropna()` shortcuts, persisting validated clean files into output storage.
+* **In-Memory Transformation & Report-Only Output:** Executes genuine vectorized business transformations in-memory; telemetry metrics (raw vs. clean counts) are passed across tasks via XCom to generate exclusively the final audit report `outputs/pipeline_report_<execution_date>.txt` without polluting the output storage with redundant intermediate CSVs.
 
 ### 2.5 Complete 45-Column Data Governance Framework (Task 4.2)
 * **Zero Phantom Fields, Complete Coverage:** Catalogs all **45 canonical columns** across `projects.csv` (11), `employees.csv` (12), `transactions.json` (12), and `employees_salary_history.csv` (10).

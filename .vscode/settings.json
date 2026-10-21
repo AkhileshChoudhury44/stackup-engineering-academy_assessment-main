@@ -1,10 +1,9 @@
 {
     "duckdb.databases": [
         {
-            "alias": "presight",
+            "alias": "presight_warehouse",
             "type": "file",
-            "path": "./presight_warehouse.duckdb",
-            "readOnly": false,
+            "path": "c:\\Users\\akhilesh.choudhury\\OneDrive - Presight AI\\Desktop\\Dummy\\stackup-engineering-academy_assessment-main\\presight_warehouse.duckdb",
             "attached": true
         }
     ],
@@ -15,5 +14,5 @@
         "*.tsv": "duckdb.dataFileViewer",
         "*.xlsx": "duckdb.dataFileViewer"
     },
-    "duckdb.defaultDatabase": "presight"
+    "duckdb.defaultDatabase": "presight_warehouse"
 }
