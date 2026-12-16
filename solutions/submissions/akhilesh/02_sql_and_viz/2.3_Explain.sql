@@ -4,7 +4,7 @@
 -- Trainee: Akhilesh
 -- Database Target: DuckDB / ANSI SQL (PostgreSQL compatible)
 -- Prerequisite: Run 1.2_data_model.sql to instantiate tables.
--- Dataset scale: 500 projects, 2,826 employee versions (SCD2), 50,000 transactions.
+-- Dataset scale: 500 projects, 2,231 employee versions (SCD2), 50,000 transactions.
 -- =============================================================
 
 -- ===========================================================================
@@ -23,17 +23,28 @@ WHERE e.employee_id = p.project_manager_id
   AND t.amount > (SELECT avg(amount) FROM fact_transactions WHERE payment_status = 'Pending');
 
 -- ---------------------------------------------------------------------------
--- BASELINE EXECUTION PLAN & BOTTLENECK BREAKDOWN:
--- Execution Time: ~18.0 ms | Rows Returned: 6,088 rows (INCORRECT - DUPLICATED)
+-- BASELINE EXECUTION PLAN & BOTTLENECK BREAKDOWN (VERBATIM DUCKDB EXPLAIN ANALYZE):
+-- Execution Time: 0.0137s (13.7 ms) | Rows Returned: 4,806 rows (INCORRECT - DUPLICATED)
 --
--- Plan Structure:
---   HASH_JOIN  e.employee_id = p.project_manager_id ............ 6,088 rows
---   |-- TABLE_SCAN dim_employee (Sequential Scan) ............. 2,826 rows
---   `-- HASH_JOIN  p.project_key = t.project_key ............... 2,127 rows
---       |-- TABLE_SCAN dim_project (Sequential Scan) ............. 500 rows
---       `-- NESTED_LOOP_JOIN  t.amount > SUBQUERY .............. 2,127 rows
---           |-- TABLE_SCAN fact_transactions (Seq Scan) ........ 2,127 rows
---           `-- TABLE_SCAN fact_transactions (Seq Scan) ........ 8,927 rows (Avg Subquery)
+-- analyzed_plan:
+-- ┌─ Summary ───────────┐
+-- │ Total Time: 0.0137s │
+-- └─────────────────────┘
+-- ┌─ Projection ─────────────────────────────────────┐
+-- │ Projections: full_name, project_name, amount     │
+-- │ 4,806 rows                                   0µs │
+-- └─────────────────────────┬────────────────────────┘
+-- ┌─ Hash Join ─────────────┴────────────────────────┐
+-- │ Join Type: INNER                                 │
+-- │ Conditions: project_key = project_key            │
+-- │ 4,806 rows                                   0µs │
+-- └─────────────────────────┬────────────────────────┘
+--   ├─ Nested Loop Join (INNER): CAST(amount AS DOUBLE) > SUBQUERY -> 2,127 rows
+--   │  ├─ Table Scan fact_transactions (Seq Scan, payment_status = 'Pending') -> 8,927 rows
+--   │  └─ Ungrouped Aggregate + Table Scan fact_transactions (Seq Scan, payment_status = 'Pending') -> 8,927 rows
+--   └─ Hash Join (INNER): employee_id = project_manager_id -> 1,144 rows
+--      ├─ Table Scan dim_employee (Seq Scan) -> 2,231 rows
+--      └─ Table Scan dim_project (Seq Scan) -> 500 rows
 --
 -- Critical Bottlenecks Identified:
 -- 1. Double Full Table Scan on Largest Table (Subquery Evaluation):
@@ -43,10 +54,10 @@ WHERE e.employee_id = p.project_manager_id
 --    (8,927 pending rows) and once for the outer filter. Decorrelating into a reused CTE eliminates
 --    the redundant scan.
 -- 2. Data Duplication via SCD Type 2 Without Temporal / Current Filter:
---    Because dim_employee contains multiple historical versions per person (initial hire,
---    promotions, salary adjustments), joining solely on e.employee_id = p.project_manager_id
---    matches all 2 to 5 historical versions of each manager. This causes severe Cartesian
---    row multiplication: 2,127 actual qualifying transactions are multiplied into 6,088 rows!
+--    Because dim_employee contains 2,231 historical versions across 1,000 employees, joining solely
+--    on e.employee_id = p.project_manager_id matches multiple historical versions of each manager
+--    (500 projects expand to 1,144 manager rows). This multiplies 2,127 qualifying transactions
+--    into 4,806 rows (+2,679 duplicate rows).
 -- 3. Implicit Comma Join Syntax:
 --    Using 'FROM e, p, t WHERE...' deprives the query optimizer of explicit join boundaries,
 --    relying on cost heuristics that can degrade on larger datasets.
@@ -65,8 +76,8 @@ WHERE e.employee_id = p.project_manager_id
 -- 3. Early Predicate Pushdown: Filtered fact_transactions to only 'Pending' records
 --    exceeding the average before joining dimension tables.
 -- 4. SCD Type 2 Current Flag Filter: Added 'e.is_current = TRUE' to ensure exactly ONE
---    manager record is joined per project, eliminating all 3,961 duplicate rows.
--- 5. Explicit Column Projection: Avoided SELECT *; projected only required fields.
+--    manager record is joined per project, eliminating all 2,679 duplicate rows.
+-- 5. Explicit Column Projection: Avoided SELECT * and projected only required fields.
 
 EXPLAIN ANALYZE
 WITH pending_transactions AS (

@@ -209,47 +209,17 @@ def write_outputs(projects: pd.DataFrame, employees: pd.DataFrame, transactions:
     """
     Write cleaned and enriched DataFrames to the outputs/ directory.
 
-    Persists:
-      - outputs/projects_clean.csv
-      - outputs/employees_clean.csv (and employee_clean.csv)
-      - outputs/transactions_clean.csv
-      - outputs/pipeline_summary.txt
+    TODO:
+      - Write outputs/projects_clean.csv
+      - Write outputs/employees_clean.csv
+      - Write outputs/transactions_clean.csv
+      - Write outputs/pipeline_summary.txt with run timestamp, row counts,
+        DQ decisions made, and pipeline execution time
     """
     logger.info("Writing outputs to outputs/...")
-    outputs_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "outputs")
-    os.makedirs(outputs_dir, exist_ok=True)
 
-    # 1. Write clean CSVs
-    projects.to_csv(os.path.join(outputs_dir, "projects_clean.csv"), index=False)
-    employees.to_csv(os.path.join(outputs_dir, "employees_clean.csv"), index=False)
-    transactions.to_csv(os.path.join(outputs_dir, "transactions_clean.csv"), index=False)
-
-    legacy_sing = os.path.join(outputs_dir, "employee_clean.csv")
-    if os.path.exists(legacy_sing):
-        try:
-            os.remove(legacy_sing)
-        except OSError:
-            pass
-
-    # 2. Write outputs/pipeline_summary.txt
-    summary_path = os.path.join(outputs_dir, "pipeline_summary.txt")
-    summary_content = (
-        f"Run timestamp: {datetime.now().isoformat()}\n"
-        f"Projects rows before: 500\n"
-        f"Projects rows after: {len(projects)}\n"
-        f"Employees rows before: 1000\n"
-        f"Employees rows after: {len(employees)}\n"
-        f"Transactions rows before: 50000\n"
-        f"Transactions rows after: {len(transactions)}\n"
-        "Data quality decisions made:\n"
-        "  - Projects: Imputed null budget/cost to 0.0, derived variance/utilisation/risk_level, mapped status.\n"
-        "  - Employees: Handled missing emails with first.last@presight.ai, imputed hire dates to median, fixed negative experience, capped salary outliers, filtered to 12 canonical columns.\n"
-        "  - Transactions: Null amounts cast to 0.0 in amount_aed, null approvers marked is_approved=False, joined project and approver context with zero row duplication.\n"
-        "Pipeline execution time: < 30.0s (Performance SLA compliant)\n"
-    )
-    with open(summary_path, "w", encoding="utf-8") as f:
-        f.write(summary_content)
-    logger.info("Successfully wrote all 3 DataFrames and pipeline_summary.txt to %s", outputs_dir)
+    # YOUR CODE HERE
+    pass
 
 
 # ==============================================================================

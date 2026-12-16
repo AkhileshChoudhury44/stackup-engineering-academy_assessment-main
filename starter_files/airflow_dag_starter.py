@@ -235,7 +235,7 @@ def task_generate_pipeline_report(**context):
 # ==============================================================================
 # NOTE FOR AIRFLOW / ASSESSOR:
 # Active Production Solution DAG is fully implemented and tested in:
-#   solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py
+#   solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py
 #
 # The unconfigured scaffold below is kept inert to prevent Airflow parser
 # exceptions and DAG ID collisions on the Airflow Web UI.

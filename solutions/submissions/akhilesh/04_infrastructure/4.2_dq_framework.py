@@ -652,6 +652,29 @@ class DataQualityFramework:
         return report_file
 
 
+def load_dq_config(config_path: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Load DQ rules from an external YAML/JSON file if specified (via argument
+    or `DQ_CONFIG_PATH` env var), falling back to the declarative `DQ_CONFIG` dict.
+    """
+    target = config_path or os.getenv("DQ_CONFIG_PATH")
+    if target and os.path.exists(target):
+        with open(target, "r", encoding="utf-8") as f:
+            if target.lower().endswith((".yaml", ".yml")):
+                try:
+                    import yaml
+                    loaded = yaml.safe_load(f) or {}
+                    logger.info("Loaded external YAML DQ config from: %s", target)
+                    return loaded
+                except ImportError:
+                    logger.warning("PyYAML not installed; falling back to default DQ_CONFIG.")
+            else:
+                loaded = json.load(f)
+                logger.info("Loaded external JSON DQ config from: %s", target)
+                return loaded
+    return DQ_CONFIG
+
+
 def run_data_quality_checks(
     df: pd.DataFrame,
     dataset_name: str,
@@ -663,7 +686,7 @@ def run_data_quality_checks(
     and returns the standardized report dict (`dataset_name`, `checks_run`,
     `checks_passed`, `checks_failed`, `results`).
     """
-    cfg_source = config if config is not None else DQ_CONFIG
+    cfg_source = config if config is not None else load_dq_config()
     suite = DataQualityFramework(dataset_name, df)
     if dataset_name in cfg_source:
         suite.apply_config(cfg_source[dataset_name], context_dfs=context_dfs)

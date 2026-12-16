@@ -2,7 +2,7 @@
 -- StackUp Engineering Academy — Data Engineering Assessment
 -- Pillar 1: Foundations — Task 1.2: Star Schema with SCD Type 2
 -- Trainee: Akhilesh
--- Database target: DuckDB (fully ANSI-SQL compliant for PostgreSQL / SQLite)
+-- Database target: DuckDB (DDL is ANSI-SQL compatible; ingestion uses DuckDB read_csv_auto / read_json_auto)
 -- File: 1.2_data_model.sql
 -- =============================================================
 

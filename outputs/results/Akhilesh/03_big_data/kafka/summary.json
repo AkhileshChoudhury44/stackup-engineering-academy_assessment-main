@@ -1,5 +1,5 @@
 {
-  "run_at": "2026-12-16T07:33:41.388950+00:00",
+  "run_at": "2026-12-16T12:51:51.874798+00:00",
   "execution_mode": "offline_fallback",
   "topic": "presight.project.events",
   "total_messages_consumed": 8333,
@@ -21,5 +21,5 @@
     "milestone_reached": 16
   },
   "critical_escalations_forwarded": 14,
-  "throughput_messages_per_second": 19.88
+  "throughput_messages_per_second": 19.99
 }

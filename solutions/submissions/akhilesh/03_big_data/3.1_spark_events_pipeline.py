@@ -90,7 +90,7 @@ def validate_events(df):
     # 1. Drop rows where event_id or user_id is null
     df_valid = df.filter(F.col("event_id").isNotNull() & F.col("user_id").isNotNull())
     valid_count = df_valid.count()
-    logger.info("Dropped %d rows with null IDs", initial_count - valid_count)
+    logger.info("Null-ID filter: before=%d, after=%d, dropped=%d", initial_count, valid_count, initial_count - valid_count)
 
     # 2. Drop duplicate event_ids (keep first occurrence ordered by timestamp)
     window_spec = Window.partitionBy("event_id").orderBy(F.col("timestamp").asc())
@@ -100,7 +100,7 @@ def validate_events(df):
         .drop("row_num")
     )
     dedup_count = df_dedup.count()
-    logger.info("Dropped %d duplicate event records", valid_count - dedup_count)
+    logger.info("Deduplication: before=%d, after=%d, dropped=%d", valid_count, dedup_count, valid_count - dedup_count)
 
     # 3. Add derived temporal columns
     df_cleaned = (

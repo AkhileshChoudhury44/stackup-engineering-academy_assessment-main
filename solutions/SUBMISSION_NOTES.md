@@ -26,6 +26,8 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 | | **4.2** | Enterprise Data Governance Document cataloging all 45 canonical columns (UAE PDPL & GDPR) | [`submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md`](submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md) | **Verified** |
 | | **4.3** | Configurable Data Quality Framework across 6+ dimensions (incl. composite PKs, distribution, freshness, z-score outliers) | [`submissions/akhilesh/04_infrastructure/4.2_dq_framework.py`](submissions/akhilesh/04_infrastructure/4.2_dq_framework.py) | **Verified** |
 
+> **File Naming Note:** Under `02_sql_and_viz/` (`2.1_etl_full.py` → Task 2.2, `2.2_queries.sql` → Task 2.1) and `04_infrastructure/` (`4.2_dq_framework.py` → Task 4.3, `4.3_data_governance_document.md` → Task 4.2), the table above maps each file explicitly to its corresponding task.
+
 ---
 
 ## 2. Key Architectural Remediations & Technical Innovations
