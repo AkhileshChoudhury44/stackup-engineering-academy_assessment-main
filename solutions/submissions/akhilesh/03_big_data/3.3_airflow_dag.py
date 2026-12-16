@@ -56,8 +56,10 @@ EXECUTION ENVIRONMENTS:
 
 import os
 import json
+import time
 import logging
 import warnings
+import importlib.util
 
 # Suppress benign Windows POSIX runtime warnings when running on local development machines
 warnings.filterwarnings("ignore", category=RuntimeWarning, module="airflow")
@@ -95,20 +97,84 @@ if os.path.exists(os.path.join(AIRFLOW_HOME, "datasets")):
     # Inside Docker Airflow container
     DATA_DIR = os.path.join(AIRFLOW_HOME, "datasets")
     OUTPUT_DIR = os.path.join(AIRFLOW_HOME, "outputs")
+    SOLUTIONS_DIR = os.path.join(AIRFLOW_HOME, "solutions")
 elif os.path.exists(os.path.join(REPO_ROOT, "datasets")):
     # Local workspace repository root
     DATA_DIR = os.path.join(REPO_ROOT, "datasets")
     OUTPUT_DIR = os.path.join(REPO_ROOT, "outputs", "results", "Akhilesh", "03_big_data")
+    SOLUTIONS_DIR = os.path.join(REPO_ROOT, "solutions")
 else:
     DATA_DIR = os.path.join(os.getcwd(), "datasets")
     OUTPUT_DIR = os.path.join(os.getcwd(), "outputs")
+    SOLUTIONS_DIR = os.path.join(os.getcwd(), "solutions")
 
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+STAGING_DIR = os.path.join(OUTPUT_DIR, "_staging")
+
+
+def _resolve_ci_path(base_dir: str, *parts: str) -> str:
+    """Resolve path segments case-insensitively across Windows and Linux."""
+    curr = base_dir
+    for part in parts:
+        candidate = os.path.join(curr, part)
+        if os.path.exists(candidate):
+            curr = candidate
+            continue
+        if os.path.isdir(curr):
+            match = next((e for e in os.listdir(curr) if e.lower() == part.lower()), None)
+            if match is not None:
+                curr = os.path.join(curr, match)
+                continue
+        curr = candidate
+    return curr
+
+
+SUBMISSION_DIR = _resolve_ci_path(SOLUTIONS_DIR, "submissions", "akhilesh")
+if not os.path.isdir(SUBMISSION_DIR):
+    SUBMISSION_DIR = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
+
+
+def _load_module(module_name: str, *rel_parts: str):
+    """Load a shared submission module by relative path under `submissions/<trainee>/`."""
+    full_path = _resolve_ci_path(SUBMISSION_DIR, *rel_parts)
+    spec = importlib.util.spec_from_file_location(module_name, full_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load shared module from: {full_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_foundations_mod = _load_module("foundations_etl", "01_foundations", "1.1&1.3_etl_pipeline.py")
+_etl_full_mod = _load_module("full_etl", "02_sql_and_viz", "2.1_etl_full.py")
+_dq_mod = _load_module("dq_framework", "04_infrastructure", "4.2_dq_framework.py")
+
+load_projects = _foundations_mod.load_projects
+transform_projects = _foundations_mod.transform_projects
+load_employees = _foundations_mod.load_employees
+clean_employees = _foundations_mod.clean_employees
+load_transactions = _etl_full_mod.load_transactions
+clean_and_enrich_transactions = _etl_full_mod.clean_and_enrich_transactions
+write_outputs = _etl_full_mod.write_outputs
+run_data_quality_checks = _dq_mod.run_data_quality_checks
 
 # ── Temporal Scheduling & Default Arguments ───────────────────────────────────
 # Timezone: Explicitly configured for the Gulf Standard Timezone (Asia/Dubai, UTC+4).
 # This prevents UTC clock skew from triggering overnight batch jobs during business hours.
 local_tz = pendulum.timezone("Asia/Dubai")
+
+
+def task_failure_alert(context):
+    """Task 3.3d failure callback: logs structured alert context on task failure."""
+    ti = context.get("task_instance")
+    dag_id = getattr(ti, "dag_id", "presight_etl_pipeline")
+    task_id = getattr(ti, "task_id", "unknown_task")
+    exc = context.get("exception", "Unknown error")
+    logger.error(
+        "ALERT [Airflow Task Failure] DAG=%s | Task=%s | ExecutionDate=%s | Error=%s",
+        dag_id, task_id, context.get("ds", "N/A"), exc
+    )
+
 
 default_args = {
     "owner": "presight_data_engineering",
@@ -118,7 +184,8 @@ default_args = {
     "email_on_retry": False,
     "retries": 2,                           # Retry transient task failures up to 2 times
     "retry_delay": timedelta(minutes=5),    # Wait 5 minutes between retries
-    "execution_timeout": timedelta(minutes=15) # Protect against hung worker processes
+    "execution_timeout": timedelta(minutes=15), # Protect against hung worker processes
+    "on_failure_callback": task_failure_alert
 }
 
 
@@ -128,277 +195,202 @@ default_args = {
 
 def task_extract_projects(**context):
     """
-    Task 1a: Ingests projects master data from CSV storage.
-    Pushes total extracted row count to XCom ('raw_projects_count')
-    to establish data volume lineage for downstream reporting.
+    Task 1a: Ingests projects master data via shared `load_projects()`.
+    Pushes total extracted row count to XCom ('raw_projects_count').
     """
     file_path = os.path.join(DATA_DIR, "projects.csv")
-    logger.info("Starting ingestion of projects data from: %s", file_path)
-    
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Missing required input dataset: {file_path}")
-        
-    df = pd.read_csv(file_path)
+
+    df = load_projects(file_path)
     count = len(df)
     logger.info("Successfully extracted %d project records.", count)
-    
-    # Push metadata to Airflow XCom for audit tracking
     context["ti"].xcom_push(key="raw_projects_count", value=count)
     return count
 
 
 def task_extract_employees(**context):
     """
-    Task 1b: Ingests current employee HR records from CSV storage.
+    Task 1b: Ingests employee HR records via shared `load_employees()`.
     Pushes total extracted row count to XCom ('raw_employees_count').
     """
     file_path = os.path.join(DATA_DIR, "employees.csv")
-    logger.info("Starting ingestion of employees data from: %s", file_path)
-    
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Missing required input dataset: {file_path}")
-        
-    df = pd.read_csv(file_path)
+
+    df = load_employees(file_path)
     count = len(df)
     logger.info("Successfully extracted %d employee records.", count)
-    
     context["ti"].xcom_push(key="raw_employees_count", value=count)
     return count
 
 
 def task_extract_transactions(**context):
     """
-    Task 1c: Ingests 50,000 JSON financial transaction records.
-    Validates structural parseability and pushes record count to XCom.
+    Task 1c: Ingests 50,000 JSON financial transaction records via shared `load_transactions()`.
+    Pushes record count to XCom ('raw_transactions_count').
     """
     file_path = os.path.join(DATA_DIR, "transactions.json")
-    logger.info("Starting ingestion of transactions JSON from: %s", file_path)
-    
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Missing required input dataset: {file_path}")
-        
-    with open(file_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-        
-    count = len(data)
+
+    df = load_transactions(file_path)
+    count = len(df)
     logger.info("Successfully ingested %d raw transaction records.", count)
-    
     context["ti"].xcom_push(key="raw_transactions_count", value=count)
     return count
 
 
 def task_validate_data_quality(**context):
     """
-    Task 2: Hard Pre-Clean Data Quality Gate.
-    
-    DESIGN RATIONALE:
-    -----------------
-    Rather than allowing dirty or corrupt data to cascade into complex transformation
-    logic, this gate inspects the raw ingested inputs against core structural invariants:
-      1. Primary Key Uniqueness: Verifies zero duplicate project_id, employee_id,
-         or transaction_id records.
-      2. Domain Enumeration Conformity: Ensures priority and organizational levels
-         strictly match allowed categorical vocabularies.
-      3. Numeric Invariants: Guarantees salaries and transaction amounts are not negative.
-      
-    If any check fails, a ValueError is raised, immediately terminating the DAG run
-    and preventing corrupt writes to production warehouse targets.
+    Task 2: Data Quality Gate (Task 3.3d).
+    Reloads all three datasets, executes `run_data_quality_checks()`, and raises
+    ValueError if completeness < 80% on any key column or if critical PK/amount
+    invariants fail, blocking all downstream tasks.
     """
-    logger.info("============================================================")
-    logger.info("Executing Pre-Clean Data Quality Gate on Ingested Datasets")
-    logger.info("============================================================")
+    logger.info("=" * 60)
+    logger.info("Executing Data Quality Gate (Task 3.3d)")
+    logger.info("=" * 60)
 
-    # ── Check 1: Projects Dataset Invariants ─────────────────────────────────
     p_df = pd.read_csv(os.path.join(DATA_DIR, "projects.csv"))
-    p_pk_dups = p_df["project_id"].duplicated().sum()
-    if p_pk_dups > 0:
-        raise ValueError(f"DQ Gate Failure: {p_pk_dups} duplicate project_ids detected in projects.csv")
-    
-    valid_priorities = {"Critical", "High", "Medium", "Low"}
-    invalid_priorities = (~p_df["priority"].isin(valid_priorities)).sum()
-    if invalid_priorities > 0:
-        raise ValueError(f"DQ Gate Failure: {invalid_priorities} records have unrecognized priority values")
-
-    # ── Check 2: Employees Dataset Invariants ────────────────────────────────
     e_df = pd.read_csv(os.path.join(DATA_DIR, "employees.csv"))
-    e_pk_dups = e_df["employee_id"].duplicated().sum()
-    if e_pk_dups > 0:
-        raise ValueError(f"DQ Gate Failure: {e_pk_dups} duplicate employee_ids detected in employees.csv")
+    t_df = load_transactions(os.path.join(DATA_DIR, "transactions.json"))
+    ctx_dfs = {"projects": p_df, "employees": e_df, "transactions": t_df}
 
-    numeric_salaries = pd.to_numeric(e_df["salary"], errors="coerce")
-    invalid_salaries = (numeric_salaries.isna() | (numeric_salaries <= 0)).sum()
-    if invalid_salaries > 0:
-        raise ValueError(f"DQ Gate Failure: {invalid_salaries} employees have non-positive/null salaries")
+    dq_projects = run_data_quality_checks(p_df, "projects", context_dfs=ctx_dfs)
+    dq_employees = run_data_quality_checks(e_df, "employees", context_dfs=ctx_dfs)
+    dq_transactions = run_data_quality_checks(t_df, "transactions", context_dfs=ctx_dfs)
 
-    valid_levels = {"Junior", "Mid", "Senior", "Lead", "Director"}
-    invalid_levels = (~e_df["level"].isin(valid_levels)).sum()
-    if invalid_levels > 0:
-        raise ValueError(f"DQ Gate Failure: {invalid_levels} employees have unapproved organizational levels")
+    # Task 3.3d Gate 1: Enforce >= 80% completeness on every key column
+    key_columns = {
+        "projects": (dq_projects, ["project_id", "project_name", "department", "status"]),
+        "employees": (dq_employees, ["employee_id", "full_name", "department", "role", "level", "salary"]),
+        "transactions": (dq_transactions, ["transaction_id", "project_id", "vendor_id", "transaction_date", "payment_status"]),
+    }
+    for ds_name, (res, cols) in key_columns.items():
+        col_comp = res["results"].get("completeness", {}).get("column_completeness", {})
+        for col in cols:
+            pct = col_comp.get(col, 0.0)
+            if pct < 80.0:
+                raise ValueError(
+                    f"DQ Gate Failure [{ds_name}]: Key column '{col}' completeness is {pct:.2f}% (< 80.0% threshold)"
+                )
 
-    # ── Check 3: Transactions Dataset Invariants ─────────────────────────────
-    with open(os.path.join(DATA_DIR, "transactions.json"), "r", encoding="utf-8") as f:
-        t_data = json.load(f)
-    t_df = pd.json_normalize(t_data)
-    
-    t_pk_dups = t_df["transaction_id"].duplicated().sum()
-    if t_pk_dups > 0:
-        raise ValueError(f"DQ Gate Failure: {t_pk_dups} duplicate transaction_ids detected in transactions.json")
+    # Gate 2: Enforce PK uniqueness and non-negative transaction amounts
+    critical_checks = [
+        ("projects", dq_projects, "primary_key:project_id"),
+        ("employees", dq_employees, "primary_key:employee_id"),
+        ("transactions", dq_transactions, "primary_key:transaction_id"),
+        ("transactions", dq_transactions, "non_negative:amount"),
+    ]
+    for ds_name, res, chk_key in critical_checks:
+        chk = res["results"].get(chk_key, {})
+        if chk.get("status") != "PASS":
+            raise ValueError(
+                f"DQ Gate Failure [{ds_name}]: Critical check '{chk_key}' failed ({chk.get('failed_rows')} rows)"
+            )
 
-    numeric_amounts = pd.to_numeric(t_df["amount"], errors="coerce")
-    neg_amounts = (numeric_amounts < 0).sum()
-    if neg_amounts > 0:
-        raise ValueError(f"DQ Gate Failure: {neg_amounts} transactions have negative amounts")
-
-    logger.info("Pre-Clean Data Quality Gate PASSED: All 6 structural checks passed.")
+    dq_summary = {
+        "projects": f"{dq_projects['checks_passed']}/{dq_projects['checks_run']} passed",
+        "employees": f"{dq_employees['checks_passed']}/{dq_employees['checks_run']} passed",
+        "transactions": f"{dq_transactions['checks_passed']}/{dq_transactions['checks_run']} passed",
+    }
+    logger.info("Data Quality Gate PASSED: %s", dq_summary)
     context["ti"].xcom_push(key="dq_gate_status", value="PASSED")
+    context["ti"].xcom_push(key="dq_summary", value=dq_summary)
 
 
 def task_transform_and_enrich(**context):
     """
-    Task 3: Production Vectorized Transformation & Dimensional Enrichment.
-    
-    DESIGN RATIONALE:
-    -----------------
-    Applies genuine business rules and explicit data quality remediation
-    WITHOUT naive dropna() shortcuts:
-      - Projects: Imputes missing budgets to 0.0, calculates variance, duration,
-        and composite risk levels.
-      - Employees: Resolves missing corporate emails using collision-free sequential
-        suffixes, imputes invalid hire dates via role medians, and corrects self-managers.
-      - Transactions: Standardizes ISO dates, sets amount_aed with null defaults,
-        and sets approval boolean flags.
+    Task 3: Run shared Pillar 1 & Pillar 2 transform/enrich functions, stage
+    cleaned outputs for the load task, and push clean row counts to XCom.
     """
-    logger.info("Starting vectorized transformations across all datasets...")
-    
-    # ── 1. Projects Transformation ───────────────────────────────────────────
-    p_df = pd.read_csv(os.path.join(DATA_DIR, "projects.csv"))
-    p_df["budget"] = pd.to_numeric(p_df["budget"], errors="coerce").fillna(0.0)
-    p_df["actual_cost"] = pd.to_numeric(p_df["actual_cost"], errors="coerce").fillna(0.0)
-    p_df["start_date"] = pd.to_datetime(p_df["start_date"], errors="coerce")
-    p_df["end_date"] = pd.to_datetime(p_df["end_date"], errors="coerce")
-    
-    p_df["budget_variance"] = p_df["actual_cost"] - p_df["budget"]
-    p_df["is_over_budget"] = p_df["actual_cost"] > p_df["budget"]
-    p_df["duration_days"] = (p_df["end_date"] - p_df["start_date"]).dt.days
-    p_df["budget_utilisation_pct"] = np.where(
-        p_df["budget"] > 0, (p_df["actual_cost"] / p_df["budget"]) * 100.0, 0.0
+    logger.info("Starting shared vectorized transformations across all datasets...")
+    t0 = time.time()
+
+    raw_proj = load_projects(os.path.join(DATA_DIR, "projects.csv"))
+    clean_proj = transform_projects(raw_proj)
+
+    raw_emp = load_employees(os.path.join(DATA_DIR, "employees.csv"))
+    clean_emp = clean_employees(raw_emp)
+
+    raw_txns = load_transactions(os.path.join(DATA_DIR, "transactions.json"))
+    clean_txns = clean_and_enrich_transactions(raw_txns, clean_proj, clean_emp)
+
+    os.makedirs(STAGING_DIR, exist_ok=True)
+    clean_proj.to_pickle(os.path.join(STAGING_DIR, "projects_clean.pkl"))
+    clean_emp.to_pickle(os.path.join(STAGING_DIR, "employees_clean.pkl"))
+    clean_txns.to_pickle(os.path.join(STAGING_DIR, "transactions_clean.pkl"))
+
+    elapsed = round(time.time() - t0, 3)
+    context["ti"].xcom_push(key="clean_projects_count", value=len(clean_proj))
+    context["ti"].xcom_push(key="clean_employees_count", value=len(clean_emp))
+    context["ti"].xcom_push(key="clean_transactions_count", value=len(clean_txns))
+    context["ti"].xcom_push(key="transform_elapsed_sec", value=elapsed)
+    logger.info(
+        "Transformations complete in %.2fs: %d projects, %d employees, %d transactions.",
+        elapsed, len(clean_proj), len(clean_emp), len(clean_txns)
     )
-    p_df["status"] = p_df["status"].astype(str).str.strip().str.title()
-    status_map = {"In Progress": "Active", "Completed": "Closed", "Not Started": "Pending", "On Hold": "Pending"}
-    p_df["status_category"] = p_df["status"].map(status_map).fillna("Pending")
-    
-    cond_risk = [
-        (p_df["priority"] == "Critical") | (p_df["is_over_budget"] == True),
-        (p_df["priority"] == "High") | (p_df["budget_utilisation_pct"] > 90.0)
-    ]
-    p_df["risk_level"] = np.select(cond_risk, ["High", "Medium"], default="Low")
-
-    # ── 2. Employees Cleaning with Audit Flags ────────────────────────────────
-    e_df = pd.read_csv(os.path.join(DATA_DIR, "employees.csv"))
-    
-    # Email generation with collision prevention
-    missing_email_mask = e_df["email"].isna() | e_df["email"].astype(str).str.strip().eq("")
-    e_df["dq_missing_email"] = missing_email_mask
-    existing_emails = set(e_df.loc[~missing_email_mask, "email"].astype(str).str.lower().str.strip().unique())
-    for idx in e_df[missing_email_mask].index:
-        clean_name = "".join(c for c in str(e_df.loc[idx, "full_name"]).lower().strip() if c.isalpha() or c.isspace()).strip()
-        parts = clean_name.split()
-        base_local = f"{parts[0]}.{parts[-1]}" if len(parts) >= 2 else clean_name
-        cand = f"{base_local}@presight.ai"
-        suf = 1
-        while cand in existing_emails:
-            cand = f"{base_local}{suf}@presight.ai"
-            suf += 1
-        existing_emails.add(cand)
-        e_df.loc[idx, "email"] = cand
-
-    # Hire date remediation using role median
-    parsed_dates = pd.to_datetime(e_df["hire_date"], errors="coerce")
-    invalid_hire = parsed_dates.isna() & e_df["hire_date"].notna()
-    implausible_hire = (parsed_dates < pd.Timestamp("1990-01-01")) | (parsed_dates > pd.Timestamp.now())
-    e_df["dq_invalid_hire_date"] = invalid_hire | implausible_hire
-    med_hire = parsed_dates.dropna().median()
-    e_df["hire_date"] = parsed_dates.fillna(med_hire)
-    e_df.loc[implausible_hire, "hire_date"] = med_hire
-    e_df["hire_date"] = e_df["hire_date"].dt.strftime("%Y-%m-%d")
-
-    # Experience negative sign correction
-    numeric_exp = pd.to_numeric(e_df["years_experience"], errors="coerce")
-    e_df["dq_negative_experience"] = numeric_exp < 0
-    e_df["years_experience"] = numeric_exp.abs().fillna(0).astype(int)
-
-    # Self-manager remediation
-    e_df["dq_self_manager"] = e_df["employee_id"] == e_df["manager_id"]
-    e_df.loc[e_df["dq_self_manager"], "manager_id"] = "EMP0000"
-
-    # Outlier salary remediation
-    sal_outlier = (e_df["level"] == "Junior") & (e_df["salary"] > 50000)
-    e_df["dq_salary_outlier"] = sal_outlier
-    if sal_outlier.sum() > 0:
-        e_df.loc[sal_outlier, "salary"] = int(e_df.loc[e_df["level"] == "Junior", "salary"].median())
-    e_df["dq_status_conflict"] = False
-
-    # Retain strictly the 12 canonical columns
-    canonical_employee_cols = [
-        "employee_id", "full_name", "email", "department", "role",
-        "level", "hire_date", "salary", "manager_id", "region",
-        "status", "years_experience"
-    ]
-    e_df = e_df[canonical_employee_cols]
-
-    # ── 3. Transactions Vectorized Enrichment ────────────────────────────────
-    with open(os.path.join(DATA_DIR, "transactions.json"), "r", encoding="utf-8") as f:
-        t_df = pd.json_normalize(json.load(f))
-    
-    t_df["amount"] = pd.to_numeric(t_df["amount"], errors="coerce").fillna(0.0)
-    t_df["amount_aed"] = t_df["amount"].astype(float)
-    t_df["transaction_date"] = pd.to_datetime(t_df["transaction_date"], errors="coerce").dt.strftime("%Y-%m-%d")
-    t_df["is_approved"] = t_df["approved_by"].notna() & ~t_df["approved_by"].astype(str).isin(["None", "nan", ""])
-
-    # Push transformed record metrics to XCom
-    context["ti"].xcom_push(key="clean_projects_count", value=len(p_df))
-    context["ti"].xcom_push(key="clean_employees_count", value=len(e_df))
-    context["ti"].xcom_push(key="clean_transactions_count", value=len(t_df))
-    logger.info("Transformations complete: %d projects, %d employees, %d transactions processed in-memory.",
-                len(p_df), len(e_df), len(t_df))
 
 
 def task_load_to_output(**context):
     """
-    Task 4: Load / Output Destination Preparation.
-    Ensures the target outputs directory exists and prepares for pipeline reporting.
-    Per Task 3.3 specification, intermediate CSV files are not generated in outputs/.
+    Task 4: Persist cleaned datasets via shared `write_outputs()` (Task 3.3b)
+    and log/push paths written to XCom.
     """
-    os.makedirs(OUTPUT_DIR, exist_ok=True)
-    logger.info("Destination directory ready: %s. No CSV output files created per Task 3.3 specification.", OUTPUT_DIR)
-    return "LOAD_SUCCESS"
+    ti = context["ti"]
+    clean_proj = pd.read_pickle(os.path.join(STAGING_DIR, "projects_clean.pkl"))
+    clean_emp = pd.read_pickle(os.path.join(STAGING_DIR, "employees_clean.pkl"))
+    clean_txns = pd.read_pickle(os.path.join(STAGING_DIR, "transactions_clean.pkl"))
+
+    raw_counts = {
+        "projects_raw": ti.xcom_pull(task_ids="extract_projects", key="raw_projects_count") or len(clean_proj),
+        "employees_raw": ti.xcom_pull(task_ids="extract_employees", key="raw_employees_count") or len(clean_emp),
+        "transactions_raw": ti.xcom_pull(task_ids="extract_transactions", key="raw_transactions_count") or len(clean_txns),
+    }
+    elapsed = ti.xcom_pull(task_ids="transform_and_enrich", key="transform_elapsed_sec") or 0.0
+
+    etl_out_dir = os.path.join(OUTPUT_DIR, "etl_outputs")
+    write_outputs(clean_proj, clean_emp, clean_txns, raw_counts, elapsed, etl_out_dir)
+
+    written_files = [
+        os.path.join(etl_out_dir, "projects_clean.csv"),
+        os.path.join(etl_out_dir, "employees_clean.csv"),
+        os.path.join(etl_out_dir, "transactions_clean.csv"),
+        os.path.join(etl_out_dir, "pipeline_summary.txt"),
+    ]
+    for path in written_files:
+        logger.info("Output persisted: %s", path)
+    ti.xcom_push(key="files_written", value=written_files)
+    return written_files
 
 
 def task_generate_pipeline_report(**context):
     """
-    Task 5: XCom-Driven Automated Audit Report Generation.
-    Retrieves record counts and quality verdicts pushed by upstream tasks
-    and compiles an executive summary report saved to disk in outputs/.
-    Only outputs/pipeline_report_{execution_date}.txt is generated.
+    Task 5: XCom-Driven Automated Audit Report Generation (Task 3.3e).
+    Pulls raw vs. clean counts, DQ summary, and output file paths from XCom
+    and writes `pipeline_report_{execution_date}.txt`.
     """
     ti = context["ti"]
-    exec_date = context.get("ds")
-    if not exec_date:
-        exec_date = datetime.now().strftime("%Y-%m-%d")
+    exec_date = context.get("ds") or datetime.now().strftime("%Y-%m-%d")
 
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     report_file = os.path.join(OUTPUT_DIR, f"pipeline_report_{exec_date}.txt")
 
-    # Pull metrics from upstream task XComs
     raw_p = ti.xcom_pull(task_ids="extract_projects", key="raw_projects_count") or 0
     raw_e = ti.xcom_pull(task_ids="extract_employees", key="raw_employees_count") or 0
     raw_t = ti.xcom_pull(task_ids="extract_transactions", key="raw_transactions_count") or 0
-    
+
     clean_p = ti.xcom_pull(task_ids="transform_and_enrich", key="clean_projects_count") or 0
     clean_e = ti.xcom_pull(task_ids="transform_and_enrich", key="clean_employees_count") or 0
     clean_t = ti.xcom_pull(task_ids="transform_and_enrich", key="clean_transactions_count") or 0
-    
+
     dq_status = ti.xcom_pull(task_ids="validate_data_quality", key="dq_gate_status") or "UNKNOWN"
+    dq_summary = ti.xcom_pull(task_ids="validate_data_quality", key="dq_summary") or {}
+    files_written = ti.xcom_pull(task_ids="load_to_output", key="files_written") or []
+
+    files_section = "\n".join(f"  - {p}" for p in files_written + [report_file])
+    dq_lines = "\n".join(f"  - {k}: {v}" for k, v in dq_summary.items()) if dq_summary else "  - N/A"
 
     report_content = f"""=============================================================
 Presight Daily Enterprise ETL Pipeline Audit Report
@@ -406,14 +398,16 @@ Execution Date: {exec_date}
 Timezone: Asia/Dubai (GST, UTC+4)
 =============================================================
 Data Quality Pre-Gate Verdict: {dq_status}
+DQ Results Summary:
+{dq_lines}
 
-Record Volumes Processed:
-  - Raw Projects Ingested:       {raw_p}  --> Clean: {clean_p}
-  - Raw Employees Ingested:      {raw_e} --> Clean: {clean_e}
-  - Raw Transactions Ingested:   {raw_t} --> Clean: {clean_t}
+Record Volumes Processed (Raw vs. Clean):
+  - Projects:       {raw_p} --> {clean_p}
+  - Employees:      {raw_e} --> {clean_e}
+  - Transactions:   {raw_t} --> {clean_t}
 
 Files Written:
-  - {report_file}
+{files_section}
 
 Storage & Output Directory:
   - {OUTPUT_DIR}
@@ -435,12 +429,12 @@ if DAG:
     with DAG(
         dag_id="presight_etl_pipeline",
         default_args=default_args,
-        description="Daily automated production ETL pipeline with data quality pre-gate",
+        description="Daily automated production ETL pipeline with data quality gate",
         schedule="0 6 * * *",       # Daily at 06:00 AM UAE Time (Asia/Dubai)
         start_date=datetime(2025, 1, 1, tzinfo=local_tz),
         catchup=False,               # Do not backfill historical days upon activation
         max_active_runs=1,           # Enforce serial daily runs to avoid file write contention
-        tags=["presight", "etl", "production", "pillar_3"],
+        tags=["presight", "etl", "assessment"],
     ) as dag:
 
         # Task 1: Pipeline Anchor

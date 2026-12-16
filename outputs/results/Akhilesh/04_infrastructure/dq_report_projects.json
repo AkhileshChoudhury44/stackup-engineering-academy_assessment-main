@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-10-19T23:35:40.061294",
+  "generated_at": "2026-12-16T11:34:30.427069",
   "report_name": "dq_report_projects",
   "summary": {
     "checks_run": 9,
@@ -52,7 +52,7 @@
       "dataset": "projects",
       "passed": true,
       "failed_rows": 0,
-      "details": "Checks whether the date can be parsed correctly.",
+      "details": "Checks whether dates parse cleanly and respect future-date bounds.",
       "metric_name": "start_date",
       "metric_value": "435 valid / 0 invalid",
       "expected": "Valid date values"
@@ -62,7 +62,7 @@
       "dataset": "projects",
       "passed": true,
       "failed_rows": 0,
-      "details": "Checks whether the date can be parsed correctly.",
+      "details": "Checks whether dates parse cleanly and respect future-date bounds.",
       "metric_name": "end_date",
       "metric_value": "214 valid / 0 invalid",
       "expected": "Valid date values"

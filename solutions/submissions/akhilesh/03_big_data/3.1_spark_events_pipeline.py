@@ -6,8 +6,16 @@ File: 3.1_spark_events_pipeline.py
 """
 
 import os
+import sys
 import time
 import logging
+
+# Ensure PySpark uses its own bundled JARs and current Python interpreter
+# rather than any external/mismatched SPARK_HOME environment variable.
+os.environ.pop("SPARK_HOME", None)
+os.environ["PYSPARK_PYTHON"] = sys.executable
+os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+
 from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
 from pyspark.sql.types import (
@@ -181,6 +189,7 @@ def build_escalation_log(df):
     resolved_with_seq = resolved.withColumn("seq_id", F.row_number().over(resolved_seq))
 
     # Join on project_id AND seq_id (ensures each resolution is matched to exactly ONE escalation)
+    valid_resolution = F.col("resolved_at").isNotNull() & (F.col("resolved_at") >= F.col("raised_at"))
     joined = (
         raised_with_seq.join(
             resolved_with_seq,
@@ -188,11 +197,14 @@ def build_escalation_log(df):
             how="left"
         )
         .drop("seq_id")
-        .withColumn("resolved", F.col("resolved_at").isNotNull())
+        .withColumn("resolved", valid_resolution)
+        .withColumn("resolved_by", F.when(F.col("resolved"), F.col("resolved_by")).otherwise(F.lit(None)))
+        .withColumn("resolved_at", F.when(F.col("resolved"), F.col("resolved_at")).otherwise(F.lit(None)))
+        .withColumn("resolution", F.when(F.col("resolved"), F.col("resolution")).otherwise(F.lit(None)))
         .withColumn(
             "resolution_time_hours",
             F.when(
-                F.col("resolved") == True,
+                F.col("resolved"),
                 F.round((F.unix_timestamp("resolved_at") - F.unix_timestamp("raised_at")) / 3600.0, 2)
             ).otherwise(F.lit(None))
         )
@@ -264,39 +276,38 @@ def run_pipeline():
         # Load and clean
         raw_events = load_events(spark, EVENTS_DIR)
         clean_events = validate_events(raw_events).cache()
+        total_rows = clean_events.count()
 
-        # Generate aggregated analytical views with per-aggregation timing (Task 3.1e)
+        # Generate and persist all 5 aggregated Parquet tables with true action timing (Task 3.1e)
         timings = {}
 
         t_agg = time.time()
         proj_summary = build_project_activity_summary(clean_events)
+        write_outputs(proj_summary, "project_activity_summary")
         timings["project_activity_summary"] = time.time() - t_agg
 
         t_agg = time.time()
         user_summary = build_user_activity_summary(clean_events)
+        write_outputs(user_summary, "user_activity_summary")
         timings["user_activity_summary"] = time.time() - t_agg
 
         t_agg = time.time()
         esc_log = build_escalation_log(clean_events)
+        write_outputs(esc_log, "escalation_log", partition_cols=["severity"])
         timings["escalation_log"] = time.time() - t_agg
 
         t_agg = time.time()
         daily_vol = build_daily_event_volume(clean_events)
+        write_outputs(daily_vol, "daily_event_volume", partition_cols=["event_date"])
         timings["daily_event_volume"] = time.time() - t_agg
 
         t_agg = time.time()
         peak_usage = build_peak_usage_analysis(clean_events)
+        write_outputs(peak_usage, "peak_usage_analysis")
         timings["peak_usage_analysis"] = time.time() - t_agg
 
-        # Write Parquet tables
-        write_outputs(proj_summary, "project_activity_summary")
-        write_outputs(user_summary, "user_activity_summary")
-        write_outputs(esc_log, "escalation_log", partition_cols=["severity"])
-        write_outputs(daily_vol, "daily_event_volume", partition_cols=["event_date"])
-        write_outputs(peak_usage, "peak_usage_analysis")
-
+        clean_events.unpersist()
         total_elapsed = time.time() - total_start
-        total_rows = clean_events.count()
         throughput = total_rows / total_elapsed if total_elapsed > 0 else 0
 
         logger.info("=" * 60)

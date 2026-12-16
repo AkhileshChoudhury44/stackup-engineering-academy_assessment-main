@@ -363,6 +363,7 @@ def run_consumer(
             )
 
     # Ingestion Branch A: Consume from live KafkaConsumer
+    execution_mode = "offline_fallback"
     if consumer is not None:
         try:
             logger.info("Consuming live records from Kafka topic: %s (Timeout: 10s)...", TOPIC_EVENTS)
@@ -371,6 +372,8 @@ def run_consumer(
                 if max_messages and consumed_count >= max_messages:
                     logger.info("Consumer reached maximum message limit of %d.", max_messages)
                     break
+            if consumed_count > 0:
+                execution_mode = "live_kafka"
         except Exception as e:
             logger.warning("Error encountered while consuming from Kafka (%s).", e)
         finally:
@@ -415,6 +418,7 @@ def run_consumer(
     # Task 3.2e — Write summary output to outputs/results/Akhilesh/03_big_data/kafka/summary.json
     summary_data = {
         "run_at": datetime.now(timezone.utc).isoformat(),
+        "execution_mode": execution_mode,
         "topic": TOPIC_EVENTS,
         "total_messages_consumed": consumed_count,
         "event_counts": event_counts,

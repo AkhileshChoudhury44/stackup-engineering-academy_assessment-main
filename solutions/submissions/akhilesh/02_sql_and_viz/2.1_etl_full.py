@@ -9,6 +9,7 @@ import os
 import time
 import json
 import logging
+import importlib.util
 from datetime import datetime
 import pandas as pd
 import numpy as np
@@ -23,6 +24,50 @@ logger = logging.getLogger(__name__)
 # ── Path Configurations ───────────────────────────────────────────────────────
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, "..", "..", "..", ".."))
+SUBMISSION_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, ".."))
+
+
+def _resolve_ci_path(base_dir: str, *parts: str) -> str:
+    """Resolve path segments case-insensitively across Windows and Linux."""
+    curr = base_dir
+    for part in parts:
+        candidate = os.path.join(curr, part)
+        if os.path.exists(candidate):
+            curr = candidate
+            continue
+        if os.path.isdir(curr):
+            match = next((e for e in os.listdir(curr) if e.lower() == part.lower()), None)
+            if match is not None:
+                curr = os.path.join(curr, match)
+                continue
+        curr = candidate
+    return curr
+
+
+def _load_module(module_name: str, *rel_parts: str):
+    """Load a sibling submission module by path without duplicating logic."""
+    file_path = _resolve_ci_path(SUBMISSION_ROOT, *rel_parts)
+    if not os.path.exists(file_path):
+        entries = os.listdir(SUBMISSION_ROOT) if os.path.isdir(SUBMISSION_ROOT) else []
+        raise FileNotFoundError(
+            f"Shared module not found at {file_path}. Available in {SUBMISSION_ROOT}: {entries}"
+        )
+    spec = importlib.util.spec_from_file_location(module_name, file_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Unable to load module from {file_path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_foundations_mod = _load_module("foundations_etl", "01_foundations", "1.1&1.3_etl_pipeline.py")
+_dq_mod = _load_module("dq_framework", "04_infrastructure", "4.2_dq_framework.py")
+
+load_projects = _foundations_mod.load_projects
+transform_projects = _foundations_mod.transform_projects
+load_employees = _foundations_mod.load_employees
+clean_employees = _foundations_mod.clean_employees
+run_data_quality_checks = _dq_mod.run_data_quality_checks
 
 # Support environment variables (e.g., inside Docker runtime) with fallback to repo root
 DATA_DIR = os.getenv("DATA_DIR")
@@ -78,9 +123,11 @@ def clean_and_enrich_transactions(
     df['transaction_year_month'] = df['transaction_date'].dt.strftime('%Y-%m')
     df['transaction_date'] = df['transaction_date'].dt.strftime('%Y-%m-%d')
 
-    # 3. Handle approver logic
-    df['approved_by'] = df['approved_by'].astype(str).replace({'None': np.nan, 'nan': np.nan, '': np.nan})
-    df['is_approved'] = df['approved_by'].notna()
+    # 3. Handle approver logic cleanly without downcasting warnings
+    approver_str = df['approved_by'].astype(str).str.strip()
+    valid_approver = df['approved_by'].notna() & ~approver_str.isin(['', 'None', 'nan', 'NULL'])
+    df['approved_by'] = df['approved_by'].where(valid_approver, np.nan)
+    df['is_approved'] = valid_approver
 
     # 4. Dimension Project Context Enrichment via project_id
     proj_cols = ['project_id', 'project_name', 'department']
@@ -100,104 +147,6 @@ def clean_and_enrich_transactions(
 
     logger.info("Enrichment completed in %.2f seconds", time.time() - t0)
     return df
-
-
-def clean_projects(raw_projects: pd.DataFrame) -> pd.DataFrame:
-    """
-    Task 1.1 Vectorized Cleaning logic fallback for projects.csv.
-    Adds required derived columns and status mappings.
-    """
-    df = raw_projects.copy()
-    df['budget'] = pd.to_numeric(df['budget'], errors='coerce').fillna(0.0)
-    df['actual_cost'] = pd.to_numeric(df['actual_cost'], errors='coerce').fillna(0.0)
-
-    df['start_date'] = pd.to_datetime(df['start_date'], errors='coerce')
-    df['end_date'] = pd.to_datetime(df['end_date'], errors='coerce')
-
-    df['budget_variance'] = df['actual_cost'] - df['budget']
-    df['is_over_budget'] = df['actual_cost'] > df['budget']
-    df['duration_days'] = (df['end_date'] - df['start_date']).dt.days
-
-    safe_budget = df['budget'].replace(0, np.nan)
-    df['budget_utilisation_pct'] = (df['actual_cost'] / safe_budget * 100.0).fillna(0.0).round(2)
-
-    df['status'] = df['status'].astype(str).str.strip()
-    status_map = {
-        "In Progress": "Active",
-        "Completed": "Closed",
-        "Not Started": "Pending",
-        "On Hold": "Pending"
-    }
-    df['status_category'] = df['status'].map(status_map).fillna("Pending")
-
-    conditions = [
-        (df['priority'] == 'Critical') | (df['is_over_budget'] == True),
-        (df['priority'] == 'High') | (df['budget_utilisation_pct'] > 90.0)
-    ]
-    choices = ['High', 'Medium']
-    df['risk_level'] = np.select(conditions, choices, default='Low')
-
-    df['start_date'] = df['start_date'].dt.strftime('%Y-%m-%d')
-    df['end_date'] = df['end_date'].dt.strftime('%Y-%m-%d')
-    return df
-
-
-def clean_employees(raw_employees: pd.DataFrame) -> pd.DataFrame:
-    """
-    Task 1.3 Vectorized Cleaning logic fallback for employees.csv.
-    Generates collision-free emails and retains strictly the 12 canonical columns.
-    """
-    df = raw_employees.copy()
-
-    # Collision-free email remediation
-    missing_email_mask = df['email'].isna() | df['email'].astype(str).str.strip().eq('')
-    existing_emails = set(df.loc[~missing_email_mask, 'email'].astype(str).str.lower().str.strip().unique())
-    for idx in df[missing_email_mask].index:
-        clean_name = "".join(c for c in str(df.loc[idx, 'full_name']).lower().strip() if c.isalpha() or c.isspace()).strip()
-        parts = clean_name.split()
-        base_email = f"{parts[0]}.{parts[-1]}" if len(parts) >= 2 else clean_name
-        candidate = f"{base_email}@presight.ai"
-        suffix = 1
-        while candidate in existing_emails:
-            candidate = f"{base_email}{suffix}@presight.ai"
-            suffix += 1
-        existing_emails.add(candidate)
-        df.loc[idx, 'email'] = candidate
-
-    # Median date imputation
-    parsed_dates = pd.to_datetime(df['hire_date'], errors='coerce')
-    invalid_dates_mask = parsed_dates.isna() & df['hire_date'].notna()
-    implausible_mask = (parsed_dates < pd.Timestamp('1990-01-01')) | (parsed_dates > pd.Timestamp.now())
-    median_hire_date = parsed_dates.dropna().median()
-    parsed_dates = parsed_dates.fillna(median_hire_date)
-    df['hire_date'] = parsed_dates
-    df.loc[implausible_mask, 'hire_date'] = median_hire_date
-    df['hire_date'] = df['hire_date'].dt.strftime('%Y-%m-%d')
-
-    # Absolute experience
-    numeric_exp = pd.to_numeric(df['years_experience'], errors='coerce')
-    df['years_experience'] = numeric_exp.abs().fillna(0).astype(int)
-
-    # Self-manager fix
-    self_mgr_mask = df['employee_id'] == df['manager_id']
-    df.loc[self_mgr_mask, 'manager_id'] = 'EMP0000'
-
-    # Salary outliers
-    salary_mismatch_mask = (df['level'] == 'Junior') & (df['salary'] > 50000)
-    if salary_mismatch_mask.sum() > 0:
-        junior_median = df.loc[df['level'] == 'Junior', 'salary'].median()
-        df.loc[salary_mismatch_mask, 'salary'] = int(junior_median)
-
-    # Deduplicate employee_id
-    df = df.drop_duplicates(subset=['employee_id'], keep='first')
-
-    # Retain strictly the 12 canonical columns
-    canonical_columns = [
-        'employee_id', 'full_name', 'email', 'department', 'role',
-        'level', 'hire_date', 'salary', 'manager_id', 'region',
-        'status', 'years_experience'
-    ]
-    return df[canonical_columns]
 
 
 def write_outputs(
@@ -265,11 +214,11 @@ def write_outputs(
         f"      - Applied multi-factor risk_level classification (High, Medium, Low).\n\n"
         f"   B. Employees Dataset:\n"
         f"      - Dynamically generated collision-free emails (first.last@presight.ai) for missing values.\n"
-        f"      - Imputed unparseable/implausible hire dates using role/level median.\n"
+        f"      - Imputed unparseable/implausible hire dates using level-grouped median.\n"
         f"      - Corrected negative years of experience using absolute value transformations.\n"
         f"      - Reassigned self-referencing managers (employee_id == manager_id) to executive root EMP0000.\n"
         f"      - Remediated Junior salary outliers (> 50,000 AED) to median Junior baseline.\n"
-        f"      - Filtered output strictly to the 12 canonical schema columns.\n\n"
+        f"      - Flagged status conflicts and retained 12 canonical columns plus 6 explicit dq_* audit flags.\n\n"
         f"   C. Transactions Dataset:\n"
         f"      - Ingested 50,000 JSON records via vectorized pd.json_normalize without memory bloat.\n"
         f"      - Replaced null transaction amounts with 0.0 in amount_aed.\n"
@@ -318,13 +267,13 @@ def run_pipeline():
     logger.info("Starting Full ETL Pipeline (Task 2.2)")
     logger.info("=" * 60)
 
-    # Step 1: Ingest raw projects & employees
+    # Step 1: Ingest raw projects & employees via Pillar 1 shared loaders
     raw_proj_path = os.path.join(DATA_DIR, "projects.csv")
-    raw_projects = pd.read_csv(raw_proj_path)
-    clean_proj = clean_projects(raw_projects)
+    raw_projects = load_projects(raw_proj_path)
+    clean_proj = transform_projects(raw_projects)
 
     raw_emp_path = os.path.join(DATA_DIR, "employees.csv")
-    raw_employees = pd.read_csv(raw_emp_path)
+    raw_employees = load_employees(raw_emp_path)
     clean_emp = clean_employees(raw_employees)
 
     # Step 2: Ingest 50,000 transactions
@@ -334,9 +283,21 @@ def run_pipeline():
     # Step 3: Transform & Enrich
     clean_txns = clean_and_enrich_transactions(raw_txns, clean_proj, clean_emp)
 
+    # Step 4: Run declarative Data Quality checks (Task 4.3 integration)
+    context_dfs = {"projects": clean_proj, "employees": clean_emp, "transactions": clean_txns}
+    dq_projects = run_data_quality_checks(clean_proj, "projects", context_dfs=context_dfs)
+    dq_employees = run_data_quality_checks(clean_emp, "employees", context_dfs=context_dfs)
+    dq_transactions = run_data_quality_checks(clean_txns, "transactions", context_dfs=context_dfs)
+    logger.info(
+        "DQ Summary — Projects: %d/%d | Employees: %d/%d | Transactions: %d/%d passed",
+        dq_projects["checks_passed"], dq_projects["checks_run"],
+        dq_employees["checks_passed"], dq_employees["checks_run"],
+        dq_transactions["checks_passed"], dq_transactions["checks_run"],
+    )
+
     elapsed = time.time() - total_start
 
-    # Step 4: Write outputs (All three cleaned DataFrames + pipeline_summary.txt)
+    # Step 5: Write outputs (All three cleaned DataFrames + pipeline_summary.txt)
     raw_counts = {
         "projects_raw": len(raw_projects),
         "employees_raw": len(raw_employees),

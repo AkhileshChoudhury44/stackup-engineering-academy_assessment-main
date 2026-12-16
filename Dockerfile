@@ -16,14 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Pinned minimal requirements with extended network timeout & retries for resilient downloads
-RUN pip install --no-cache-dir --user \
+# Install pinned minimal dependencies via requirements.txt
+RUN printf "pandas==2.2.2\nnumpy==1.26.4\nduckdb==0.10.2\n" > /build/requirements.txt && \
+    pip install --no-cache-dir --user \
     --default-timeout=1000 \
     --retries 10 \
     --prefer-binary \
-    pandas==2.2.2 \
-    numpy==1.26.4 \
-    duckdb==0.10.2
+    -r /build/requirements.txt
 
 # ── Stage 2: Minimal Production Runtime ────────────────────────
 FROM python:3.11-slim AS runtime
@@ -43,8 +42,10 @@ COPY datasets /app/datasets
 COPY starter_files /app/starter_files
 COPY solutions /app/solutions
 
-# Ensure files inside submissions are accessible directly under /app/solutions
-RUN if [ -d "/app/solutions/submissions" ]; then cp -rn /app/solutions/submissions/*/* /app/solutions/ 2>/dev/null || true; fi
+# Compatibility symlink in case case-sensitive Linux tooling references Akhilesh vs akhilesh
+RUN if [ -d "/app/solutions/submissions/akhilesh" ] && [ ! -e "/app/solutions/submissions/Akhilesh" ]; then \
+        ln -s /app/solutions/submissions/akhilesh /app/solutions/submissions/Akhilesh; \
+    fi
 
 RUN mkdir -p /app/outputs && chmod 777 /app/outputs
 

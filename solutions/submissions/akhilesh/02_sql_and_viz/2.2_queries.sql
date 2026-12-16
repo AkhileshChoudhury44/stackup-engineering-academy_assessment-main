@@ -21,6 +21,11 @@
 -- ---------------------------------------------------------------------------
 -- Q1: Which departments have spent more than 90% of their total allocated budget?
 -- Include departments that are over budget.
+--
+-- Approach:
+--   Aggregate budget and actual_cost at department granularity from dim_project,
+--   guard against zero division with NULLIF, and filter via HAVING where
+--   spend_percentage > 90% OR actual spend exceeds budget.
 -- ---------------------------------------------------------------------------
 SELECT 
     department, 
@@ -114,6 +119,10 @@ ORDER BY percentage_of_total_spend DESC;
 
 -- ---------------------------------------------------------------------------
 -- Q4: Which projects have pending or disputed transactions totalling more than 50,000 AED?
+--
+-- Approach:
+--   Filter fact_transactions early to Pending/Disputed rows, join dim_project
+--   for project metadata, group by project attributes, and filter HAVING > 50,000.
 -- ---------------------------------------------------------------------------
 SELECT 
     p.project_id, 
@@ -121,24 +130,29 @@ SELECT
     p.department, 
     p.status AS project_status,
     count(*) AS open_transaction_count, 
-    round(sum(f.amount), 2) AS open_transaction_value
+    round(sum(f.amount_aed), 2) AS open_transaction_value
 FROM fact_transactions f 
 JOIN dim_project p USING (project_key)
 WHERE f.payment_status IN ('Pending', 'Disputed')
 GROUP BY p.project_id, p.project_name, p.department, p.status
-HAVING sum(f.amount) > 50000.0 
+HAVING sum(f.amount_aed) > 50000.0 
 ORDER BY open_transaction_value DESC;
 
 
 -- ---------------------------------------------------------------------------
 -- Q5: Show total transaction spend per month and category, with a running total
 -- and month-over-month percentage change within each category.
+--
+-- Approach:
+--   First aggregate fact_transactions joined to dim_date into monthly_spend
+--   per (year_month, category), then apply partitioned window functions:
+--   SUM() OVER (...) for cumulative spend and LAG() for prior-month MoM %.
 -- ---------------------------------------------------------------------------
 WITH monthly AS (
     SELECT 
         strftime(d.full_date, '%Y-%m') AS year_month, 
         f.category, 
-        sum(f.amount) AS monthly_spend
+        sum(f.amount_aed) AS monthly_spend
     FROM fact_transactions f
     JOIN dim_date d ON f.date_key = d.date_key
     GROUP BY 1, 2
@@ -170,27 +184,23 @@ ORDER BY category ASC, year_month ASC;
 
 -- ---------------------------------------------------------------------------
 -- Q6: Which employees received the largest single salary increase in AED?
--- Analyzed across SCD Type 2 employee history.
+-- Analyzed across SCD Type 2 employee history using the explicit self-join pattern
+-- matching the previous version's valid_to to the next version's valid_from.
 -- ---------------------------------------------------------------------------
-WITH salary_transitions AS (
-    SELECT
-        employee_id,
-        full_name,
-        valid_from AS change_date,
-        LAG(salary) OVER (PARTITION BY employee_id ORDER BY valid_from) AS previous_salary,
-        salary AS new_salary
-    FROM dim_employee
-)
 SELECT
-    employee_id,
-    full_name,
-    change_date,
-    round(previous_salary, 2) AS previous_salary,
-    round(new_salary, 2) AS new_salary,
-    round(new_salary - previous_salary, 2) AS increase_amount,
-    round(((new_salary - previous_salary) / nullif(previous_salary, 0)) * 100.0, 2) AS increase_pct
-FROM salary_transitions
-WHERE previous_salary IS NOT NULL
-  AND new_salary > previous_salary
+    curr.employee_id,
+    curr.full_name,
+    curr.valid_from AS change_date,
+    round(prev.salary, 2) AS previous_salary,
+    round(curr.salary, 2) AS new_salary,
+    round(curr.salary - prev.salary, 2) AS increase_amount,
+    round(((curr.salary - prev.salary) / nullif(prev.salary, 0)) * 100.0, 2) AS increase_pct
+FROM dim_employee prev
+INNER JOIN dim_employee curr
+    ON prev.employee_id = curr.employee_id
+   AND prev.valid_to = curr.valid_from
+   AND prev.employee_key != curr.employee_key
+WHERE curr.salary > prev.salary
+  AND curr.employee_id != 'UNASSIGNED'
 ORDER BY increase_amount DESC
 LIMIT 20;

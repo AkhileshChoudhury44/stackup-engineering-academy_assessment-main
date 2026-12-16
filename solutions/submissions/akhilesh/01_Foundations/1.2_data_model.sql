@@ -184,7 +184,7 @@ FROM (
 ) cal
 ON CONFLICT DO NOTHING;
 
--- 2. Populate dim_project
+-- 2. Populate dim_project (from Pillar 1 cleaned output)
 INSERT INTO dim_project (
     project_key,
     project_id,
@@ -211,36 +211,114 @@ SELECT
     COALESCE(project_name, 'Unnamed Project') AS project_name,
     COALESCE(department, 'General') AS department,
     COALESCE(TRIM(status), 'Unknown') AS status,
-    CASE 
-        WHEN TRIM(status) = 'In Progress' THEN 'Active'
-        WHEN TRIM(status) = 'Completed' THEN 'Closed'
-        ELSE 'Pending'
-    END AS status_category,
+    COALESCE(status_category, 'Pending') AS status_category,
     TRY_CAST(start_date AS DATE) AS start_date,
     TRY_CAST(end_date AS DATE) AS end_date,
-    DATEDIFF('day', TRY_CAST(start_date AS DATE), TRY_CAST(end_date AS DATE)) AS duration_days,
+    TRY_CAST(duration_days AS INTEGER) AS duration_days,
     COALESCE(TRY_CAST(budget AS NUMERIC(15,2)), 0.0) AS budget,
     COALESCE(TRY_CAST(actual_cost AS NUMERIC(15,2)), 0.0) AS actual_cost,
-    COALESCE(TRY_CAST(actual_cost AS NUMERIC(15,2)), 0.0) - COALESCE(TRY_CAST(budget AS NUMERIC(15,2)), 0.0) AS budget_variance,
-    COALESCE(TRY_CAST(actual_cost AS NUMERIC(15,2)), 0.0) > COALESCE(TRY_CAST(budget AS NUMERIC(15,2)), 0.0) AS is_over_budget,
-    CASE 
-        WHEN COALESCE(TRY_CAST(budget AS NUMERIC(15,2)), 0.0) > 0 
-        THEN ROUND((COALESCE(TRY_CAST(actual_cost AS NUMERIC(15,2)), 0.0) / TRY_CAST(budget AS NUMERIC(15,2))) * 100.0, 2)
-        ELSE 0.0 
-    END AS budget_utilisation_pct,
-    CASE 
-        WHEN priority = 'Critical' OR COALESCE(TRY_CAST(actual_cost AS NUMERIC(15,2)), 0.0) > COALESCE(TRY_CAST(budget AS NUMERIC(15,2)), 0.0) THEN 'High'
-        WHEN priority = 'High' OR (COALESCE(TRY_CAST(budget AS NUMERIC(15,2)), 0.0) > 0 AND (COALESCE(TRY_CAST(actual_cost AS NUMERIC(15,2)), 0.0) / TRY_CAST(budget AS NUMERIC(15,2))) * 100.0 > 90.0) THEN 'Medium'
-        ELSE 'Low'
-    END AS risk_level,
+    COALESCE(TRY_CAST(budget_variance AS NUMERIC(15,2)), 0.0) AS budget_variance,
+    COALESCE(TRY_CAST(is_over_budget AS BOOLEAN), FALSE) AS is_over_budget,
+    COALESCE(TRY_CAST(budget_utilisation_pct AS NUMERIC(12,2)), 0.0) AS budget_utilisation_pct,
+    COALESCE(risk_level, 'Low') AS risk_level,
     priority,
     region,
     project_manager_id
-FROM read_csv_auto('datasets/projects.csv')
+FROM read_csv_auto('outputs/results/Akhilesh/01_foundations/projects_clean.csv')
 ON CONFLICT DO NOTHING;
 
 -- 3. Populate dim_employee with Pure SQL SCD Type 2 History
--- Combines historical snapshots from employees_salary_history.csv with current state from employees.csv
+-- Sentinel Unknown/Unassigned member (employee_key = 0) so unapproved transactions
+-- never falsely link to EMP0001.
+INSERT INTO dim_employee (
+    employee_key, employee_id, full_name, email, department, role, level,
+    salary, manager_id, region, years_experience, valid_from, valid_to,
+    is_current, change_reason
+)
+VALUES (
+    0, 'UNASSIGNED', 'Unassigned / Pending', 'unassigned@presight.ai',
+    'Unassigned', 'Unassigned', 'N/A', 0.00, NULL, 'N/A', 0,
+    DATE '1900-01-01', DATE '1900-01-01', FALSE, 'Sentinel Unknown Member'
+)
+ON CONFLICT DO NOTHING;
+
+-- Combines historical snapshots from employees_salary_history.csv with cleaned Pillar 1 employees.
+-- Avoids duplicating the latest history snapshot when it already matches the employee's current state.
+WITH clean_employees AS (
+    SELECT *
+    FROM read_csv_auto('outputs/results/Akhilesh/01_foundations/employees_clean.csv')
+),
+raw_history AS (
+    SELECT
+        h.employee_id,
+        COALESCE(e.full_name, 'Staff Member') AS full_name,
+        COALESCE(e.email, 'unknown@presight.ai') AS email,
+        COALESCE(e.department, 'Engineering') AS department,
+        COALESCE(h.new_role, 'Staff') AS role,
+        COALESCE(h.new_level, 'Mid') AS level,
+        COALESCE(TRY_CAST(h.new_salary AS NUMERIC(12,2)), 0.0) AS salary,
+        e.manager_id,
+        COALESCE(e.region, 'Abu Dhabi') AS region,
+        COALESCE(TRY_CAST(e.years_experience AS INT), 0) AS years_experience,
+        CAST(h.effective_date AS DATE) AS valid_from,
+        COALESCE(h.change_reason, 'Historical Revision') AS change_reason,
+        ROW_NUMBER() OVER (
+            PARTITION BY h.employee_id
+            ORDER BY CAST(h.effective_date AS DATE) DESC, TRY_CAST(h.new_salary AS NUMERIC(12,2)) DESC
+        ) AS rn_desc
+    FROM read_csv_auto('datasets/employees_salary_history.csv') h
+    LEFT JOIN clean_employees e ON h.employee_id = e.employee_id
+),
+latest_history AS (
+    SELECT * FROM raw_history WHERE rn_desc = 1
+),
+current_records AS (
+    -- Include employees with NO history rows, or whose current cleaned state differs from latest history
+    SELECT
+        e.employee_id,
+        COALESCE(e.full_name, 'Staff Member') AS full_name,
+        COALESCE(e.email, 'unknown@presight.ai') AS email,
+        COALESCE(e.department, 'Engineering') AS department,
+        COALESCE(e.role, 'Staff') AS role,
+        COALESCE(e.level, 'Mid') AS level,
+        COALESCE(TRY_CAST(e.salary AS NUMERIC(12,2)), 0.0) AS salary,
+        e.manager_id,
+        COALESCE(e.region, 'Abu Dhabi') AS region,
+        COALESCE(TRY_CAST(e.years_experience AS INT), 0) AS years_experience,
+        CASE
+            WHEN lh.employee_id IS NOT NULL THEN CAST(lh.valid_from + INTERVAL '1 DAY' AS DATE)
+            ELSE COALESCE(TRY_CAST(e.hire_date AS DATE), DATE '2020-01-01')
+        END AS valid_from,
+        CASE
+            WHEN lh.employee_id IS NOT NULL THEN 'Current Position Adjustment'
+            ELSE 'Initial Hire'
+        END AS change_reason,
+        TRUE AS is_current_flag
+    FROM clean_employees e
+    LEFT JOIN latest_history lh ON e.employee_id = lh.employee_id
+    WHERE lh.employee_id IS NULL
+       OR COALESCE(TRY_CAST(e.salary AS NUMERIC(12,2)), 0.0) != lh.salary
+       OR COALESCE(e.role, 'Staff') != lh.role
+       OR COALESCE(e.level, 'Mid') != lh.level
+),
+all_versions AS (
+    SELECT
+        employee_id, full_name, email, department, role, level, salary,
+        manager_id, region, years_experience, valid_from, change_reason,
+        FALSE AS is_current_flag
+    FROM raw_history
+    UNION ALL
+    SELECT * FROM current_records
+),
+dated AS (
+    SELECT
+        *,
+        LEAD(valid_from) OVER (
+            PARTITION BY employee_id
+            ORDER BY valid_from ASC, is_current_flag ASC, salary ASC
+        ) AS next_valid_from
+    FROM all_versions
+)
 INSERT INTO dim_employee (
     employee_key,
     employee_id,
@@ -258,70 +336,23 @@ INSERT INTO dim_employee (
     is_current,
     change_reason
 )
-SELECT 
-    ROW_NUMBER() OVER (ORDER BY employee_id, valid_from, is_current) AS employee_key,
-    employee_id, 
-    full_name, 
-    email, 
-    department, 
-    role, 
-    level, 
-    salary, 
-    manager_id, 
-    region, 
-    years_experience, 
-    CAST(valid_from AS DATE) AS valid_from, 
+SELECT
+    ROW_NUMBER() OVER (ORDER BY employee_id, valid_from, is_current_flag, salary) AS employee_key,
+    employee_id,
+    full_name,
+    email,
+    department,
+    role,
+    level,
+    salary,
+    manager_id,
+    region,
+    years_experience,
+    CAST(valid_from AS DATE) AS valid_from,
     CAST(COALESCE(next_valid_from, DATE '9999-12-31') AS DATE) AS valid_to,
-    next_valid_from IS NULL AS is_current, 
+    next_valid_from IS NULL AS is_current,
     change_reason
-FROM (
-    SELECT 
-        *, 
-        LEAD(valid_from) OVER (PARTITION BY employee_id ORDER BY valid_from, is_current) AS next_valid_from
-    FROM (
-        SELECT 
-            h.employee_id, 
-            COALESCE(e.full_name, 'Staff Member') AS full_name, 
-            COALESCE(e.email, 'unknown@presight.ai') AS email, 
-            COALESCE(e.department, 'Engineering') AS department,
-            COALESCE(h.new_role, 'Staff') AS role, 
-            COALESCE(h.new_level, 'Mid') AS level, 
-            COALESCE(TRY_CAST(h.new_salary AS NUMERIC(12,2)), 0.0) AS salary,
-            e.manager_id, 
-            COALESCE(e.region, 'Abu Dhabi') AS region, 
-            COALESCE(TRY_CAST(e.years_experience AS INT), 0) AS years_experience, 
-            CAST(h.effective_date AS DATE) AS valid_from,
-            COALESCE(h.change_reason, 'Historical Revision') AS change_reason, 
-            FALSE AS is_current
-        FROM read_csv_auto('datasets/employees_salary_history.csv') h 
-        LEFT JOIN read_csv_auto('datasets/employees.csv') e ON h.employee_id = e.employee_id
-
-        UNION ALL 
-
-        SELECT 
-            e.employee_id, 
-            COALESCE(e.full_name, 'Staff Member') AS full_name, 
-            COALESCE(e.email, 'unknown@presight.ai') AS email, 
-            COALESCE(e.department, 'Engineering') AS department, 
-            COALESCE(e.role, 'Staff') AS role, 
-            COALESCE(e.level, 'Mid') AS level, 
-            COALESCE(TRY_CAST(e.salary AS NUMERIC(12,2)), 0.0) AS salary, 
-            e.manager_id, 
-            COALESCE(e.region, 'Abu Dhabi') AS region, 
-            ABS(COALESCE(TRY_CAST(e.years_experience AS INT), 0)) AS years_experience,
-            CAST(COALESCE(CAST(h.latest_effective_date + INTERVAL '1 DAY' AS DATE), TRY_CAST(e.hire_date AS DATE), DATE '2020-01-01') AS DATE) AS valid_from,
-            'Current Position' AS change_reason, 
-            TRUE AS is_current
-        FROM read_csv_auto('datasets/employees.csv') e 
-        LEFT JOIN (
-            SELECT 
-                employee_id, 
-                MAX(CAST(effective_date AS DATE)) AS latest_effective_date
-            FROM read_csv_auto('datasets/employees_salary_history.csv') 
-            GROUP BY employee_id
-        ) h ON e.employee_id = h.employee_id
-    ) versions
-) dated
+FROM dated
 ON CONFLICT DO NOTHING;
 
 -- 4. Populate dim_vendor
@@ -375,7 +406,7 @@ SELECT
     ROW_NUMBER() OVER (ORDER BY t.transaction_id) AS transaction_key,
     t.transaction_id,
     p.project_key,
-    COALESCE(e.employee_key, 1) AS employee_key,
+    COALESCE(e.employee_key, 0) AS employee_key,
     v.vendor_key,
     d.date_key,
     COALESCE(TRY_CAST(t.amount AS NUMERIC(15,2)), 0.0) AS amount,

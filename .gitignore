@@ -41,4 +41,5 @@ ehthumbs.db
 
 # Large runtime outputs / artifacts (as specified in README)
 # outputs/
+_staging/
 

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-10-19T23:35:40.176190",
+  "generated_at": "2026-12-16T11:34:30.709106",
   "report_name": "dq_report_transactions",
   "summary": {
     "checks_run": 8,
@@ -42,10 +42,10 @@
       "dataset": "transactions",
       "passed": true,
       "failed_rows": 0,
-      "details": "Checks whether the date can be parsed correctly.",
+      "details": "Checks whether dates parse cleanly and respect future-date bounds.",
       "metric_name": "transaction_date",
       "metric_value": "50000 valid / 0 invalid",
-      "expected": "Valid date values"
+      "expected": "Valid non-future date values"
     },
     {
       "check": "non_negative:amount",

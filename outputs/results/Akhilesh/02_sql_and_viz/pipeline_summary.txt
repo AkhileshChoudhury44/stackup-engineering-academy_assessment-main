@@ -4,9 +4,9 @@
 ================================================================================
 
 1. RUN METADATA
-   - Run Timestamp:           2026-10-19 23:29:38 UTC
-   - Pipeline Execution Time: 0.72 seconds
-   - Performance SLA Status:  PASS (0.72s < 30.00s Target)
+   - Run Timestamp:           2026-12-16 10:58:20 UTC
+   - Pipeline Execution Time: 0.80 seconds
+   - Performance SLA Status:  PASS (0.80s < 30.00s Target)
 
 2. DATASET ROW COUNTS (BEFORE VS. AFTER)
    -----------------------------------------------------------------------------
@@ -28,11 +28,11 @@
 
    B. Employees Dataset:
       - Dynamically generated collision-free emails (first.last@presight.ai) for missing values.
-      - Imputed unparseable/implausible hire dates using role/level median.
+      - Imputed unparseable/implausible hire dates using level-grouped median.
       - Corrected negative years of experience using absolute value transformations.
       - Reassigned self-referencing managers (employee_id == manager_id) to executive root EMP0000.
       - Remediated Junior salary outliers (> 50,000 AED) to median Junior baseline.
-      - Filtered output strictly to the 12 canonical schema columns.
+      - Flagged status conflicts and retained 12 canonical columns plus 6 explicit dq_* audit flags.
 
    C. Transactions Dataset:
       - Ingested 50,000 JSON records via vectorized pd.json_normalize without memory bloat.
@@ -44,7 +44,7 @@
         zero row multiplication (cardinality strictly maintained at 50,000 rows).
 
 4. OUTPUT ARTIFACTS PERSISTED
-   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\Dummy\stackup-engineering-academy_assessment-main\outputs\results\Akhilesh\02_sql_and_viz\projects_clean.csv
-   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\Dummy\stackup-engineering-academy_assessment-main\outputs\results\Akhilesh\02_sql_and_viz\employees_clean.csv
-   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\Dummy\stackup-engineering-academy_assessment-main\outputs\results\Akhilesh\02_sql_and_viz\transactions_clean.csv
-   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\Dummy\stackup-engineering-academy_assessment-main\outputs\results\Akhilesh\02_sql_and_viz\pipeline_summary.txt
+   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\02_sql_and_viz\projects_clean.csv
+   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\02_sql_and_viz\employees_clean.csv
+   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\02_sql_and_viz\transactions_clean.csv
+   - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\02_sql_and_viz\pipeline_summary.txt

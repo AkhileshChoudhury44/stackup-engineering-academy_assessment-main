@@ -29,11 +29,13 @@ services:
   airflow-webserver:
     volumes:
       - ./starter_files:/opt/airflow/dags
-      - ./solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py:/opt/airflow/dags/3.3_airflow_dag.py
+      - ./solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py:/opt/airflow/dags/3.3_airflow_dag.py
+      - ./solutions:/opt/airflow/solutions
       - ./outputs:/opt/airflow/outputs
 
   airflow-scheduler:
     volumes:
       - ./starter_files:/opt/airflow/dags
-      - ./solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py:/opt/airflow/dags/3.3_airflow_dag.py
+      - ./solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py:/opt/airflow/dags/3.3_airflow_dag.py
+      - ./solutions:/opt/airflow/solutions
       - ./outputs:/opt/airflow/outputs

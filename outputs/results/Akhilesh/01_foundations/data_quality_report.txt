@@ -1,4 +1,4 @@
-Data Quality Report - Generated 2026-10-19T23:28:11.833025
+Data Quality Report - Generated 2026-12-16T10:57:47.890144
 ============================================================
 
 Projects processed: 500
@@ -12,3 +12,4 @@ Employee DQ Issues Identified & Remediated:
   - employee_is_own_manager: 1 rows fixed
   - salary_level_mismatches: 3 rows fixed
   - duplicate_employee_ids: 0 rows fixed
+  - status_conflicts: 0 rows fixed

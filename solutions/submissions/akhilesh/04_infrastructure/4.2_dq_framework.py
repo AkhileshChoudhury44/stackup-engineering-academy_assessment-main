@@ -56,6 +56,7 @@ DQ_CONFIG: Dict[str, Any] = {
         "completeness_threshold": 85.0,
         "pk_columns": ["employee_id"],
         "date_columns": ["hire_date"],
+        "non_future_date_columns": ["hire_date"],
         "numeric_ranges": {
             "salary": {"min": 1000, "max": 250_000},
             "years_experience": {"min": 0, "max": 50}
@@ -78,6 +79,7 @@ DQ_CONFIG: Dict[str, Any] = {
             {"type": "non_negative", "column": "amount"}
         ],
         "date_columns": ["transaction_date"],
+        "non_future_date_columns": ["transaction_date"],
         "foreign_keys": {
             "project_id": ("projects", "project_id"),
             "approved_by": ("employees", "employee_id")
@@ -90,10 +92,12 @@ DQ_CONFIG: Dict[str, Any] = {
         "completeness_threshold": 85.0,
         "pk_columns": ["employee_id", "effective_date", "change_type"],
         "numeric_ranges": {
-            "previous_salary": {"min": 0, "max": 100_000},
+            # previous_salary is legitimately NULL on initial 'Hire' rows
+            "previous_salary": {"min": 0, "max": 100_000, "allow_null": True},
             "new_salary": {"min": 0, "max": 100_000}
         },
         "date_columns": ["effective_date"],
+        "non_future_date_columns": ["effective_date"],
         "foreign_keys": {
             "employee_id": ("employees", "employee_id")
         }
@@ -173,12 +177,14 @@ class DataQualityFramework:
             "expected": expected
         })
 
-    # 1. Overall Dataset Completeness
+    # 1. Overall & Column-Level Completeness
     def check_table_completeness(self, min_threshold_pct: float = 90.0) -> "DataQualityFramework":
         total_cells = self.df.size
         null_cells = int(self.df.isna().sum().sum())
         non_null_cells = total_cells - null_cells
         completeness_pct = round((non_null_cells / max(total_cells, 1)) * 100.0, 2)
+        col_completeness = (self.df.notna().mean() * 100.0).round(2).to_dict()
+        failed_cols = [col for col, pct in col_completeness.items() if pct < min_threshold_pct]
         passed = completeness_pct >= min_threshold_pct
         self._record_result(
             check_name="completeness",
@@ -189,6 +195,8 @@ class DataQualityFramework:
             metric_value=f"{completeness_pct:.2f}%",
             expected=f"At least {min_threshold_pct:.2f}% populated"
         )
+        self.results["results"]["completeness"]["column_completeness"] = col_completeness
+        self.results["results"]["completeness"]["failed_columns"] = failed_cols
         return self
 
     # 2. Primary Key Uniqueness & Non-nullness
@@ -254,7 +262,8 @@ class DataQualityFramework:
         self,
         column: str,
         min_val: Optional[float] = None,
-        max_val: Optional[float] = None
+        max_val: Optional[float] = None,
+        allow_null: bool = False
     ) -> "DataQualityFramework":
         if column not in self.df.columns:
             self._record_result(
@@ -268,7 +277,7 @@ class DataQualityFramework:
             )
             return self
 
-        null_count = int(self.df[column].isna().sum())
+        null_count = 0 if allow_null else int(self.df[column].isna().sum())
         series = pd.to_numeric(self.df[column], errors="coerce")
         out_of_bounds = 0
         if min_val is not None:
@@ -290,8 +299,8 @@ class DataQualityFramework:
         )
         return self
 
-    # 4. Valid Date Format Parsing
-    def check_valid_date(self, column: str) -> "DataQualityFramework":
+    # 4. Valid Date Format & Non-Future Parsing
+    def check_valid_date(self, column: str, allow_future: bool = True) -> "DataQualityFramework":
         if column not in self.df.columns:
             self._record_result(
                 check_name=f"valid_date:{column}",
@@ -307,16 +316,21 @@ class DataQualityFramework:
         not_null_series = self.df[column].dropna()
         parsed = pd.to_datetime(not_null_series, errors="coerce")
         invalid_count = int(parsed.isna().sum())
-        valid_count = int(parsed.notna().sum())
-        passed = invalid_count == 0
+        future_count = 0
+        if not allow_future:
+            future_count = int((parsed.dropna() > pd.Timestamp.now()).sum())
+        bad_count = invalid_count + future_count
+        valid_count = int(len(not_null_series) - bad_count)
+        passed = bad_count == 0
+        expected_desc = "Valid non-future date values" if not allow_future else "Valid date values"
         self._record_result(
             check_name=f"valid_date:{column}",
             passed=passed,
-            failed_rows=invalid_count,
-            details="Checks whether the date can be parsed correctly.",
+            failed_rows=bad_count,
+            details="Checks whether dates parse cleanly and respect future-date bounds.",
             metric_name=column,
-            metric_value=f"{valid_count} valid / {invalid_count} invalid",
-            expected="Valid date values"
+            metric_value=f"{valid_count} valid / {bad_count} invalid",
+            expected=expected_desc
         )
         return self
 
@@ -445,6 +459,69 @@ class DataQualityFramework:
         )
         return self
 
+    # 9. Bonus Check: Statistical Outlier Detection (3-sigma)
+    def check_outliers_zscore(self, column: str, z_threshold: float = 3.0) -> "DataQualityFramework":
+        if column not in self.df.columns:
+            return self
+        series = pd.to_numeric(self.df[column], errors="coerce").dropna()
+        if len(series) < 3 or series.std() == 0:
+            return self
+        z_scores = (series - series.mean()).abs() / series.std()
+        outlier_count = int((z_scores > z_threshold).sum())
+        passed = outlier_count == 0
+        self._record_result(
+            check_name=f"outlier_zscore:{column}",
+            passed=passed,
+            failed_rows=outlier_count,
+            details=f"Detects numeric values exceeding {z_threshold} standard deviations from the mean.",
+            metric_name=column,
+            metric_value=f"{outlier_count} outliers",
+            expected=f"Zero values > {z_threshold} sigma"
+        )
+        return self
+
+    # 10. Bonus Check: Distribution Skew (dominant value > threshold %)
+    def check_distribution_skew(self, column: str, max_dominant_pct: float = 30.0) -> "DataQualityFramework":
+        if column not in self.df.columns or self.total_rows == 0:
+            return self
+        freq = self.df[column].dropna().value_counts(normalize=True) * 100.0
+        if freq.empty:
+            return self
+        top_val = freq.index[0]
+        top_pct = round(float(freq.iloc[0]), 2)
+        passed = top_pct <= max_dominant_pct
+        self._record_result(
+            check_name=f"distribution:{column}",
+            passed=passed,
+            failed_rows=0 if passed else int((self.df[column] == top_val).sum()),
+            details=f"Flags if a single value ('{top_val}') dominates > {max_dominant_pct:.1f}% of rows.",
+            metric_name=column,
+            metric_value=f"{top_pct:.2f}% ({top_val})",
+            expected=f"Max single-value share <= {max_dominant_pct:.1f}%"
+        )
+        return self
+
+    # 11. Bonus Check: Dataset Freshness (max date age <= max_age_days)
+    def check_freshness(self, date_col: str, max_age_days: int = 30) -> "DataQualityFramework":
+        if date_col not in self.df.columns:
+            return self
+        parsed = pd.to_datetime(self.df[date_col], errors="coerce").dropna()
+        if parsed.empty:
+            return self
+        max_date = parsed.max()
+        age_days = int((pd.Timestamp.now() - max_date).days)
+        passed = age_days <= max_age_days
+        self._record_result(
+            check_name=f"freshness:{date_col}",
+            passed=passed,
+            failed_rows=0 if passed else self.total_rows,
+            details=f"Checks whether the latest '{date_col}' is within {max_age_days} days.",
+            metric_name=date_col,
+            metric_value=f"{max_date.strftime('%Y-%m-%d')} ({age_days}d old)",
+            expected=f"Age <= {max_age_days} days"
+        )
+        return self
+
     def apply_config(
         self,
         config: Dict[str, Any],
@@ -461,17 +538,26 @@ class DataQualityFramework:
         if "completeness_threshold" in config:
             self.check_table_completeness(float(config["completeness_threshold"]))
 
-        # 2. Uniqueness (PKs)
-        for pk in config.get("pk_columns", []):
-            self.check_primary_key(pk)
+        # 2. Uniqueness (Single or Composite PKs)
+        pk_cols = config.get("pk_columns", [])
+        if len(pk_cols) == 1:
+            self.check_primary_key(pk_cols[0])
+        elif len(pk_cols) > 1:
+            self.check_composite_primary_key(pk_cols)
 
         # 3. Numeric ranges
         for col, r_cfg in config.get("numeric_ranges", {}).items():
-            self.check_numeric_range(col, min_val=r_cfg.get("min"), max_val=r_cfg.get("max"))
+            self.check_numeric_range(
+                col,
+                min_val=r_cfg.get("min"),
+                max_val=r_cfg.get("max"),
+                allow_null=bool(r_cfg.get("allow_null", False))
+            )
 
-        # 4. Valid dates
+        # 4. Valid dates (including optional non-future constraint)
+        non_future_cols = set(config.get("non_future_date_columns", []))
         for col in config.get("date_columns", []):
-            self.check_valid_date(col)
+            self.check_valid_date(col, allow_future=(col not in non_future_cols))
 
         # 5. Consistency rules
         for rule in config.get("consistency_rules", []):
@@ -494,6 +580,14 @@ class DataQualityFramework:
         # 7. Permitted categorical values
         for col, allowed in config.get("permitted_values", {}).items():
             self.check_permitted_values(col, allowed)
+
+        # 8. Optional Z-score outlier, distribution, and freshness bonus checks
+        for col in config.get("outlier_columns", []):
+            self.check_outliers_zscore(col)
+        for col, max_pct in config.get("distribution_columns", {}).items():
+            self.check_distribution_skew(col, max_dominant_pct=float(max_pct))
+        for col, max_days in config.get("freshness_rules", {}).items():
+            self.check_freshness(col, max_age_days=int(max_days))
 
         return self
 
@@ -558,6 +652,26 @@ class DataQualityFramework:
         return report_file
 
 
+def run_data_quality_checks(
+    df: pd.DataFrame,
+    dataset_name: str,
+    context_dfs: Optional[Dict[str, pd.DataFrame]] = None,
+    config: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
+    """
+    Task 4.3 public entry point: runs declarative DQ checks for `dataset_name`
+    and returns the standardized report dict (`dataset_name`, `checks_run`,
+    `checks_passed`, `checks_failed`, `results`).
+    """
+    cfg_source = config if config is not None else DQ_CONFIG
+    suite = DataQualityFramework(dataset_name, df)
+    if dataset_name in cfg_source:
+        suite.apply_config(cfg_source[dataset_name], context_dfs=context_dfs)
+    else:
+        suite.check_table_completeness(80.0)
+    return suite.results
+
+
 def run_all_data_quality_reports():
     logger.info("=" * 65)
     logger.info("Starting Enterprise Data Quality Framework Audit")
@@ -610,6 +724,15 @@ def run_all_data_quality_reports():
     h_rep = h_suite.generate_markdown_report(OUTPUT_DIR)
     h_suite.generate_json_report(OUTPUT_DIR)
     reports_generated.append(h_rep)
+
+    # Mirror markdown reports to root outputs/ directory per Task 4.3
+    root_outputs = os.path.join(REPO_ROOT, "outputs")
+    if os.path.abspath(OUTPUT_DIR) != os.path.abspath(root_outputs):
+        try:
+            for suite in (p_suite, e_suite, t_suite, h_suite):
+                suite.generate_markdown_report(root_outputs)
+        except Exception as e:
+            logger.warning("Could not mirror DQ markdown reports to root outputs/: %s", e)
 
     print("\n" + "=" * 65)
     print("  ENTERPRISE DATA QUALITY AUDIT COMPLETED")

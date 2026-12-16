@@ -22,8 +22,8 @@ logger = logging.getLogger(__name__)
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Navigate to repo root (three levels up from solutions/submissions/Akhilesh/01_foundations)
 REPO_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, "..", "..", "..", ".."))
-DATA_DIR = os.path.join(REPO_ROOT, "datasets")
-OUTPUT_DIR = os.path.join(REPO_ROOT, "outputs", "results", "Akhilesh", "01_foundations")
+DATA_DIR = os.getenv("DATA_DIR") or os.path.join(REPO_ROOT, "datasets")
+OUTPUT_DIR = os.getenv("OUTPUT_DIR") or os.path.join(REPO_ROOT, "outputs", "results", "Akhilesh", "01_foundations")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 
@@ -96,12 +96,12 @@ def transform_projects(df: pd.DataFrame) -> pd.DataFrame:
     # 4. budget_utilisation_pct = actual_cost / budget * 100 (handle div-by-zero safely)
     df['budget_utilisation_pct'] = np.where(
         df['budget'] > 0,
-        (df['actual_cost'] / df['budget']) * 100.0,
+        ((df['actual_cost'] / df['budget']) * 100.0).round(2),
         0.0
     )
 
-    # 5. Standardise status column values (strip whitespace, title case)
-    df['status'] = df['status'].astype(str).str.strip().str.title()
+    # 5. Standardise status column values (strip whitespace, title case, safe null handling)
+    df['status'] = df['status'].fillna('Not Started').astype(str).str.strip().str.title()
 
     # 6. Map status to status_category
     status_map = {
@@ -153,53 +153,70 @@ def clean_employees(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     dq_report = {}
 
+    # ── Baseline Check: Vectorised missing/blank counts across required columns ──
+    required_cols = ['employee_id', 'full_name', 'email', 'department', 'role', 'level', 'hire_date', 'salary', 'status']
+    for col in required_cols:
+        col_missing = int((df[col].isna() | df[col].astype(str).str.strip().eq('')).sum())
+        if col_missing > 0:
+            logger.info("Baseline missing/blank values in '%s': %d", col, col_missing)
+
     # ── Issue 1: Missing or blank emails ──────────────────────────────────────
     missing_email_mask = df['email'].isna() | df['email'].astype(str).str.strip().eq('')
     count_missing_email = int(missing_email_mask.sum())
     dq_report['missing_emails'] = count_missing_email
     df['dq_missing_email'] = missing_email_mask
     logger.info("DQ Issue 1 - Missing emails detected: %d", count_missing_email)
-    
-    # Fix: derive valid, collision-free email from full_name: first.last[suffix]@presight.ai
-    existing_emails = set(df.loc[~missing_email_mask, 'email'].astype(str).str.lower().str.strip().unique())
-    for idx in df[missing_email_mask].index:
-        raw_name = str(df.loc[idx, 'full_name']).lower().strip()
-        clean_name = "".join(c for c in raw_name if c.isalpha() or c.isspace()).strip()
-        name_parts = clean_name.split()
-        if len(name_parts) >= 2:
-            base_local = f"{name_parts[0]}.{name_parts[-1]}"
-        else:
-            base_local = clean_name or f"employee_{df.loc[idx, 'employee_id'].lower()}"
-        
-        candidate = f"{base_local}@presight.ai"
-        suffix = 1
-        while candidate in existing_emails:
-            candidate = f"{base_local}{suffix}@presight.ai"
-            suffix += 1
-        
-        existing_emails.add(candidate)
-        df.loc[idx, 'email'] = candidate
 
-    # ── Issue 2: Invalid / Unparseable hire dates ─────────────────────────────
+    # Vectorised base local-part derivation + collision-free suffixing
+    if count_missing_email > 0:
+        existing_emails = set(df.loc[~missing_email_mask, 'email'].astype(str).str.lower().str.strip().unique())
+        cleaned_names = (
+            df.loc[missing_email_mask, 'full_name']
+            .fillna('')
+            .astype(str)
+            .str.lower()
+            .str.replace(r'[^a-z\s]', '', regex=True)
+            .str.strip()
+        )
+        parts = cleaned_names.str.split()
+        fallback_ids = 'employee_' + df.loc[missing_email_mask, 'employee_id'].astype(str).str.lower()
+        base_locals = parts.apply(
+            lambda p: f"{p[0]}.{p[-1]}" if len(p) >= 2 else (p[0] if len(p) == 1 else '')
+        )
+        base_locals = base_locals.where(base_locals.ne(''), fallback_ids)
+
+        resolved_emails = []
+        for base_local in base_locals:
+            candidate = f"{base_local}@presight.ai"
+            suffix = 1
+            while candidate in existing_emails:
+                candidate = f"{base_local}{suffix}@presight.ai"
+                suffix += 1
+            existing_emails.add(candidate)
+            resolved_emails.append(candidate)
+
+        df.loc[missing_email_mask, 'email'] = resolved_emails
+
+    # ── Issue 2 & 3: Invalid / Unparseable & Implausible hire dates ───────────
     parsed_dates = pd.to_datetime(df['hire_date'], errors='coerce')
     invalid_dates_mask = parsed_dates.isna() & df['hire_date'].notna()
+    implausible_mask = (parsed_dates < pd.Timestamp('1990-01-01')) | (parsed_dates > pd.Timestamp.now())
+    bad_dates_mask = parsed_dates.isna() | implausible_mask
+
     count_invalid_dates = int(invalid_dates_mask.sum())
-    dq_report['invalid_hire_dates'] = count_invalid_dates
-    logger.info("DQ Issue 2 - Invalid hire dates detected: %d", count_invalid_dates)
-
-    # Fix: Impute with median hire date of valid records
-    median_hire_date = parsed_dates.dropna().median()
-    parsed_dates = parsed_dates.fillna(median_hire_date)
-    df['hire_date'] = parsed_dates
-
-    # ── Issue 3: Implausible dates (future dates or pre-company era) ─────────
-    implausible_mask = (df['hire_date'] < pd.Timestamp('1990-01-01')) | (df['hire_date'] > pd.Timestamp.now())
     count_implausible = int(implausible_mask.sum())
+    dq_report['invalid_hire_dates'] = count_invalid_dates
     dq_report['implausible_hire_dates'] = count_implausible
     df['dq_invalid_hire_date'] = invalid_dates_mask | implausible_mask
-    if count_implausible > 0:
-        logger.info("DQ Issue 3 - Implausible hire dates detected: %d", count_implausible)
-        df.loc[implausible_mask, 'hire_date'] = median_hire_date
+    logger.info("DQ Issue 2 - Invalid hire dates detected: %d", count_invalid_dates)
+    logger.info("DQ Issue 3 - Implausible hire dates detected: %d", count_implausible)
+
+    # Mask bad dates BEFORE computing medians so implausible values cannot skew imputation
+    valid_dates = parsed_dates.mask(bad_dates_mask)
+    global_median_hire = valid_dates.dropna().median()
+    level_medians = valid_dates.groupby(df['level']).median()
+    imputed_dates = df['level'].map(level_medians).fillna(global_median_hire)
+    df['hire_date'] = valid_dates.fillna(imputed_dates)
 
     # ── Issue 4: Negative years of experience ─────────────────────────────────
     numeric_exp = pd.to_numeric(df['years_experience'], errors='coerce')
@@ -222,37 +239,73 @@ def clean_employees(df: pd.DataFrame) -> pd.DataFrame:
     # Fix: Reset self-manager to company root executive 'EMP0000'
     df.loc[self_mgr_mask, 'manager_id'] = 'EMP0000'
 
-    # ── Issue 6: Salary vs Level mismatches (outliers) ───────────────────────
-    # Detect Junior salary exceeding Lead/Senior levels (e.g. Junior with salary > 50,000)
-    salary_mismatch_mask = (df['level'] == 'Junior') & (df['salary'] > 50000)
+    # ── Issue 6: Salary vs Level mismatches (outliers across all levels) ─────
+    numeric_salary = pd.to_numeric(df['salary'], errors='coerce')
+    level_bounds = {
+        'Junior': (8_000, 25_000),
+        'Mid': (14_000, 32_000),
+        'Senior': (22_000, 45_000),
+        'Lead': (32_000, 60_000),
+        'Director': (45_000, 90_000),
+    }
+    min_bound = df['level'].map({k: v[0] for k, v in level_bounds.items()}).fillna(1_000)
+    max_bound = df['level'].map({k: v[1] for k, v in level_bounds.items()}).fillna(250_000)
+    salary_mismatch_mask = (
+        numeric_salary.isna()
+        | (numeric_salary <= 0)
+        | (numeric_salary < min_bound)
+        | (numeric_salary > max_bound)
+    )
     count_salary_mismatch = int(salary_mismatch_mask.sum())
     dq_report['salary_level_mismatches'] = count_salary_mismatch
     df['dq_salary_outlier'] = salary_mismatch_mask
+    df['salary'] = numeric_salary.astype(float)
     if count_salary_mismatch > 0:
         logger.info("DQ Issue 6 - Salary/level outliers detected: %d", count_salary_mismatch)
-        # Fix: Adjust to median salary for Junior level
-        junior_median_salary = df.loc[df['level'] == 'Junior', 'salary'].median()
-        df.loc[salary_mismatch_mask, 'salary'] = int(junior_median_salary)
+        # Fix: Adjust to clean median salary per level (fallback to global valid median)
+        valid_salaries = df.loc[~salary_mismatch_mask, 'salary']
+        level_sal_medians = valid_salaries.groupby(df.loc[~salary_mismatch_mask, 'level']).median()
+        fallback_sal = valid_salaries.median()
+        df.loc[salary_mismatch_mask, 'salary'] = (
+            df.loc[salary_mismatch_mask, 'level'].map(level_sal_medians).fillna(fallback_sal)
+        )
+    df['salary'] = df['salary'].round(0).astype(int)
 
     # ── Issue 7: Duplicate employee IDs & Status Conflicts ───────────────────
     dup_id_mask = df['employee_id'].duplicated()
     count_dups = int(dup_id_mask.sum())
     dq_report['duplicate_employee_ids'] = count_dups
-    df['dq_status_conflict'] = False
     if count_dups > 0:
         logger.info("DQ Issue 7 - Duplicate employee IDs detected: %d", count_dups)
-        df = df.drop_duplicates(subset=['employee_id'], keep='first')
+        df = df.drop_duplicates(subset=['employee_id'], keep='first').copy()
+
+    # Check status conflicts: invalid status values OR inactive/terminated employees managing active staff
+    valid_statuses = {'Active', 'Inactive', 'On Leave', 'Terminated'}
+    active_manager_ids = set(df.loc[df['status'] == 'Active', 'manager_id'].dropna().unique())
+    inactive_mgr_conflict = (df['status'] != 'Active') & df['employee_id'].isin(active_manager_ids)
+    invalid_status_mask = ~df['status'].isin(valid_statuses)
+    status_conflict_mask = inactive_mgr_conflict | invalid_status_mask
+    count_status_conflicts = int(status_conflict_mask.sum())
+    dq_report['status_conflicts'] = count_status_conflicts
+    df['dq_status_conflict'] = status_conflict_mask
+    logger.info("DQ Issue 8 - Status conflicts detected (inactive managers / invalid status): %d", count_status_conflicts)
+    if invalid_status_mask.any():
+        df.loc[invalid_status_mask, 'status'] = 'Inactive'
 
     # Formatting: Convert hire_date to string YYYY-MM-DD
     df['hire_date'] = df['hire_date'].dt.strftime('%Y-%m-%d')
 
-    # Retain strictly the 12 canonical schema columns
+    # Order the 12 canonical schema columns first, followed by explicit DQ audit flags
     canonical_columns = [
         'employee_id', 'full_name', 'email', 'department', 'role',
         'level', 'hire_date', 'salary', 'manager_id', 'region',
         'status', 'years_experience'
     ]
-    df = df[canonical_columns]
+    dq_flag_columns = [
+        'dq_missing_email', 'dq_invalid_hire_date', 'dq_negative_experience',
+        'dq_self_manager', 'dq_salary_outlier', 'dq_status_conflict'
+    ]
+    df = df[canonical_columns + dq_flag_columns]
     df.attrs['dq_report'] = dq_report
 
     logger.info("Employee cleaning complete. Total cleaned records: %d", len(df))
