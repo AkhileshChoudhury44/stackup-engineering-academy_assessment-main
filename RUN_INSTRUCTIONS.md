@@ -1,318 +1,250 @@
 # How to Execute This Assessment Project
 
-This guide provides step-by-step instructions to run the entire assessment project locally across **Windows (PowerShell & Command Prompt)** and **macOS / Linux (bash & zsh)** using the solutions in `solutions/submissions/Akhilesh/`.
+This guide provides step-by-step execution instructions, architectural design notes, and the verification matrix across **Windows (PowerShell & Command Prompt)** and **macOS / Linux (bash & zsh)** for the solutions in `solutions/submissions/akhilesh/`.
+
+**Candidate / Trainee:** Akhilesh  
+**Submission Folder:** `solutions/submissions/akhilesh/`  
+**Execution Environment:** Windows 11 / Python 3.11 / DuckDB / PySpark / Apache Kafka / Apache Airflow / Docker
 
 ---
 
-## 1. Open the Project Folder
-Open your terminal or IDE (such as VS Code) and navigate to the repository root directory:
+## 1. Executive Summary & Verification Matrix
 
+All tasks across the four pillars (**1.1 through 4.3**) have been implemented and verified:
+
+| Pillar | Task | Description | Source File Location | Status |
+| :--- | :--- | :--- | :--- | :---: |
+| **Pillar 1** | **1.1** | Vectorised cleaning & derived columns on `projects.csv` | [`solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py`](solutions/submissions/akhilesh/01_foundations/1.1%261.3_etl_pipeline.py) | **Verified** |
+| | **1.2** | Star schema DDL with pure SQL SCD Type 2 `dim_employee` (from cleaned Pillar 1 outputs), sentinel `0`, & closed-open interval joins | [`solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql`](solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql) | **Verified** |
+| | **1.3** | DQ detection & remediation on `employees.csv` with 6 retained `dq_*` audit flags & collision-free emails | [`solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py`](solutions/submissions/akhilesh/01_foundations/1.1%261.3_etl_pipeline.py) | **Verified** |
+| **Pillar 2** | **2.1** | Six analytical business queries with window functions & SCD2 self-join (Q6) | [`solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql`](solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql) | **Verified** |
+| | **2.2** | Full 50K transactions ETL reusing Pillar 1 & 4 modules in ~0.7–0.8s (< 30s SLA) | [`solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py`](solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py) | **Verified** |
+| | **2.3** | Query optimisation with EXPLAIN bottleneck breakdown, CTE isolation & composite indexing | [`solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql`](solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql) | **Verified** |
+| | **2.4** | Executive Power BI Project Spend Performance Dashboard (`.pbix`) | [`solutions/submissions/akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`](solutions/submissions/akhilesh/02_sql_and_viz/2.4_Dashboard.pbix) | **Verified** |
+| **Pillar 3** | **3.1** | PySpark distributed pipeline (100K events → 5 Parquet tables), UTC timezone, `SPARK_HOME` isolation & 1:1 escalation matching | [`solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py`](solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py) | **Verified** |
+| | **3.2** | Kafka streaming (8,333 events, 50ms delay) & Critical escalation topic routing | [`solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py`](solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py) | **Verified** |
+| | **3.3** | Airflow DAG reusing shared DQ gate (`>= 80%` key-column completeness), shared ETL transforms, `write_outputs()`, & XCom report | [`solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py`](solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py) | **Verified** |
+| **Pillar 4** | **4.1** | Multi-stage Docker containerisation + `docker-compose.override.yml` | [`Dockerfile`](Dockerfile) / [`solutions/submissions/akhilesh/04_infrastructure/4.1_Dockerfile`](solutions/submissions/akhilesh/04_infrastructure/4.1_Dockerfile) | **Verified** |
+| | **4.2** | Enterprise Data Governance Document cataloging all 45 canonical columns (UAE PDPL & EU GDPR) | [`solutions/submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md`](solutions/submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md) | **Verified** |
+| | **4.3** | Configurable Data Quality Framework (6+ checks + composite PKs, distribution, freshness, z-score outliers) | [`solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py`](solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py) | **Verified** |
+
+---
+
+## 2. Key Architectural Remediations & Technical Highlights
+
+### 2.1 SCD Type 2 Star Schema & Closed-Open Interval Join (Task 1.2)
+* **Cleaned Pillar 1 Source:** `dim_project` and `dim_employee` ingest the cleaned Pillar 1 outputs (`projects_clean.csv`, `employees_clean.csv`) rather than raw operational files.
+* **Pure SQL Generation Without Duplicate Current Rows:** `dim_employee` SCD Type 2 history is populated via ANSI SQL CTEs combining `employees_salary_history.csv` with `employees_clean.csv` only when no history exists or the current state differs from the latest history snapshot.
+* **Unknown Approver Sentinel (`employee_key = 0`):** Unapproved transactions map to a dedicated `UNASSIGNED` member (`employee_key = 0`) instead of attributing unapproved spend to `EMP0001`.
+* **Elimination of Duplicate Fact Transactions:** `fact_transactions` joins `dim_employee` via a closed-open interval (`>= e.valid_from AND < e.valid_to`), eliminating duplicate fact rows on boundary dates.
+
+### 2.2 Vectorised Cleaning & Collision-Free Email Generation (Tasks 1.1 & 1.3)
+* **Explicit DQ Audit Flags:** All 6 boolean audit columns (`dq_missing_email`, `dq_invalid_hire_date`, `dq_negative_experience`, `dq_self_manager`, `dq_salary_outlier`, `dq_status_conflict`) are retained on `employees_clean.csv` alongside the 12 canonical schema columns.
+* **Zero Email Collisions:** Missing corporate emails are derived vectorised from `full_name` (`first.last@presight.ai`) with deterministic suffixing (`first.last1@presight.ai`) to prevent collisions.
+* **Defensible Imputations & Multi-Level Bounds:** Invalid/implausible hire dates are masked before computing level-grouped medians; negative experience uses `abs(years_experience)`; salary outliers are checked across all 5 organizational levels; inactive managers supervising active employees and invalid statuses are flagged in `dq_status_conflict`.
+
+### 2.3 Big Data Reliability: PySpark & Kafka (Tasks 3.1 & 3.2)
+* **Explicit UTC & `SPARK_HOME` Isolation:** Enforces `spark.sql.session.timeZone = UTC` and clears any stale external `SPARK_HOME` while pinning `PYSPARK_PYTHON` / `PYSPARK_DRIVER_PYTHON` to `sys.executable`.
+* **True Action Timing & Temporal Guard:** Task 3.1e times each aggregation plus its `.parquet()` write action after caching cleaned events, and `build_escalation_log()` enforces `resolved_at >= raised_at` alongside sequential 1-to-1 `row_number()` pairing.
+* **Standard 50ms Streaming Delay:** Kafka producer defaults to `0.05s` (50ms) across all 8,333 events in `events_2025_01.jsonl`, tracks `"execution_mode"` (`live_kafka` vs `offline_fallback`), and routes `Critical` escalations to `presight.escalations.critical`.
+
+### 2.4 Production Airflow Orchestration (Task 3.3)
+* **Declarative DQ Gate (`run_data_quality_checks`):** Reloads all three datasets, runs the shared Task 4.3 `run_data_quality_checks()` engine, enforces `>= 80%` completeness on every key column plus primary-key/amount invariants, and raises `ValueError` (with `on_failure_callback` logging) to block downstream tasks on failure.
+* **Shared ETL Modules & Output Persistence:** `transform_and_enrich` and `load_to_output` reuse shared Pillar 1/2 functions (resolved case-insensitively via `_resolve_ci_path`) and persist CSVs via `write_outputs()`, while `generate_pipeline_report` pulls raw/clean counts, DQ summary, and file paths via XCom.
+
+### 2.5 Infrastructure, Governance & DQ Framework (Tasks 4.1–4.3)
+* **Multi-Stage Docker & Compose Override:** `Dockerfile` and `4.1_Dockerfile` use a `python:3.11-slim` multi-stage build with pinned dependencies (`pandas==2.2.2`, `numpy==1.26.4`, `duckdb==0.10.2`), compatibility symlink (`Akhilesh -> akhilesh`), and `docker-compose.override.yml` (`docker-compose run --rm --build etl`).
+* **Complete 45-Column Governance Document:** Catalogs all 45 canonical columns across all 4 datasets with UAE PDPL (Federal Decree Law No. 45/2021), EU GDPR, UAE Labor Law 10-year retention rules, least-privilege RBAC, and Mermaid/ASCII lineage diagrams.
+* **Extensible DQ Framework:** Supports `DQ_CONFIG` rules for completeness, single & composite PKs, numeric ranges (`allow_null`), non-future dates, date ordering, non-negativity, foreign keys, permitted values, plus 3-sigma outliers, distribution skew, and freshness checks.
+
+### 2.6 Executive Power BI Dashboard (Task 2.4)
+* **File:** [`solutions/submissions/akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`](solutions/submissions/akhilesh/02_sql_and_viz/2.4_Dashboard.pbix)
+* Includes KPI cards (Total Budget, Actual Spend, % Over-Budget Projects, Total Transactions), Q1 departmental spend vs. budget bar chart, Q5 monthly spend trend line chart, Top 10 projects by budget variance table, Q3 vendor concentration donut chart, and Region/Status/Year slicers.
+
+---
+
+## 3. Environment Setup
+
+### 3.1 Open the Project Folder
 ```bash
-# Verify you are in the project root containing datasets/, starter_files/, and requirements.txt
 cd stackup-engineering-academy_assessment-main
 ```
 
----
+### 3.2 Create and Activate a Python Virtual Environment
 
-## 2. Create and Activate a Python Virtual Environment
-
-Select the instructions corresponding to your operating system and preferred shell:
-
-### Option A: Windows (PowerShell)
+#### Windows (PowerShell)
 ```powershell
-# 1. Create the virtual environment
 python -m venv venv
-
-# 2. Allow script execution for this terminal session (prevents PSSecurityException / UnauthorizedAccess)
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
-
-# 3. Activate the virtual environment
 venv\Scripts\activate
 ```
 
-### Option B: Windows (Command Prompt / CMD)
+#### Windows (Command Prompt / CMD)
 ```cmd
-:: 1. Create the virtual environment
 python -m venv venv
-
-:: 2. Activate the virtual environment (no execution policy required)
 venv\Scripts\activate.bat
 ```
 
-### Option C: macOS / Linux (bash / zsh)
+#### macOS / Linux (bash / zsh)
 ```bash
-# 1. Create the virtual environment
 python3 -m venv venv
-
-# 2. Activate the virtual environment
 source venv/bin/activate
 ```
 
-*(Once activated, you will see `(venv)` prepended to your command line prompt.)*
-
----
-
-## 3. Install Python Dependencies
-
-With your virtual environment activated, install the required packages:
-
+### 3.3 Install Python Dependencies
 ```bash
 pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
----
-
-## 4. Start Docker Background Services
-
-If Docker Desktop is running, start the background infrastructure services (Kafka, Zookeeper, Airflow, PostgreSQL):
-
+### 3.4 Start Docker Background Services
 ```bash
 docker compose up -d
 # or: docker-compose up -d
 ```
 
-### Service Health & Web Consoles
-Once initialized, access the management interfaces:
-- **Kafka UI:** [http://localhost:8080](http://localhost:8080)
-- **Airflow Webserver UI:** [http://localhost:8081](http://localhost:8081) (`admin` / `admin`)
-- **PostgreSQL Database:** `localhost:5432` (`presight` / `presight123`)
+* **Kafka UI:** [http://localhost:8080](http://localhost:8080)
+* **Airflow Webserver UI:** [http://localhost:8081](http://localhost:8081) (`admin` / `admin`)
+* **PostgreSQL:** `localhost:5432` (`presight` / `presight123`)
 
 ---
 
-## 5. Pillar 1 — Foundations
+## 4. Pillar 1 — Foundations
 
-### 5.1 Run Python ETL (Projects & Employees Cleaning)
-> **Note:** Enclose file paths containing `&` in quotes to prevent shell interpretation issues.
+### 4.1 Run Python ETL (Projects & Employees Cleaning)
+> **Note:** Enclose file paths containing `&` in quotes.
 
 ```bash
-python "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
+python "solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
 ```
 **Artifacts Generated:**
-- `outputs/results/Akhilesh/01_foundations/projects_clean.csv`
-- `outputs/results/Akhilesh/01_foundations/employees_clean.csv`
-- `outputs/results/Akhilesh/01_foundations/data_quality_report.txt`
+* `outputs/results/Akhilesh/01_foundations/projects_clean.csv`
+* `outputs/results/Akhilesh/01_foundations/employees_clean.csv`
+* `outputs/results/Akhilesh/01_foundations/data_quality_report.txt`
 
-### 5.2 Build Star Schema & SCD Type 2 DDL (`1.2_data_model.sql`)
-Run directly via the DuckDB CLI:
+### 4.2 Build Star Schema & SCD Type 2 DDL (`1.2_data_model.sql`)
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
+duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql"
 ```
-*(If DuckDB CLI is not installed, run via Python: `python -c "import duckdb; con=duckdb.connect('presight_warehouse.duckdb'); con.execute(open('solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql', encoding='utf-8').read()); print('Data model created successfully!')"`)*
+*(Python fallback if DuckDB CLI is not on PATH: `python -c "import duckdb; con=duckdb.connect('presight_warehouse.duckdb'); con.execute(open('solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql', encoding='utf-8').read()); print('Data model created successfully!')"`)*
 
 ---
 
-## 6. Pillar 2 — SQL & Data Visualization
+## 5. Pillar 2 — SQL & Data Visualization
 
-### 6.1 Run Full 50K Transactions ETL
+### 5.1 Run Full 50K Transactions ETL
 ```bash
-python "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
+python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
 ```
-**Artifacts Generated:**
-- All three cleaned DataFrames persisted as CSVs directly in `outputs/` (and `outputs/results/Akhilesh/02_sql_and_viz/`):
-  - `outputs/projects_clean.csv`
-  - `outputs/employees_clean.csv`
-  - `outputs/transactions_clean.csv`
-- Comprehensive run audit report:
-  - `outputs/pipeline_summary.txt` (with before/after counts, DQ decisions, and execution timing)
+**Artifacts Generated (in `outputs/results/Akhilesh/02_sql_and_viz/` and mirrored to `outputs/`):**
+* `projects_clean.csv`, `employees_clean.csv`, `transactions_clean.csv`, and `pipeline_summary.txt`
 
-### 6.2 Execute Six Analytical Business Queries
+### 5.2 Execute Six Analytical Business Queries
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql"
-```
-*(Python alternative: `python -c "import duckdb; con=duckdb.connect('presight_warehouse.duckdb'); con.execute(open('solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql', encoding='utf-8').read()); print('All queries executed successfully!')"`)*
-
-### 6.3 Execute Query Optimization & EXPLAIN Benchmarks
-```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
+duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql"
 ```
 
-### 6.4 Task 2.4 — Visualization & Power BI Dashboard
-The executive project spend performance dashboard is present in:
-- `solutions/submissions/Akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`
-Open directly in Power BI Desktop (Windows) to interact with KPI cards, spend trajectories, and dynamic slicers.
+### 5.3 Execute Query Optimisation & EXPLAIN Benchmarks
+```bash
+duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql"
+```
+
+### 5.4 Open Power BI Dashboard (Task 2.4)
+Open `solutions/submissions/akhilesh/02_sql_and_viz/2.4_Dashboard.pbix` in Power BI Desktop.
 
 ---
 
-## 7. Pillar 3 — Big Data Processing
+## 6. Pillar 3 — Big Data Processing
 
-### 7.1 Run PySpark Batch Events Pipeline (100K Events)
+### 6.1 Run PySpark Batch Events Pipeline (100K Events)
 ```bash
-python "solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py"
+python "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"
 ```
-**Artifacts Generated:**
-Creates 5 partitioned Parquet tables in `outputs/results/Akhilesh/03_big_data/spark/`.
+**Artifacts Generated:** 5 Parquet tables in `outputs/results/Akhilesh/03_big_data/spark/`.
 
-### 7.2 Run Kafka Streaming Producer & Consumer
+### 6.2 Run Kafka Streaming Producer & Consumer (8,333 Events)
 ```bash
-python "solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
+python "solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both
 ```
-**Artifacts Generated:**
-Routes critical events to `presight.escalations.critical` and writes:
-- `outputs/results/Akhilesh/03_big_data/kafka/summary.json`
+**Artifacts Generated:** `outputs/results/Akhilesh/03_big_data/kafka/summary.json`
 
-### 7.3 Run Airflow DAG Pipeline (`3.3_airflow_dag.py`)
+### 6.3 Run Airflow DAG Pipeline (`3.3_airflow_dag.py`)
 
-The pipeline can be executed in two modes: within the live Docker Airflow cluster or via local standalone simulation.
-
-#### Option A: Docker Airflow Cluster (Primary Production Mode)
-1. **Start Airflow Services:**
-   Ensure Docker background services are initialized:
+#### Option A: Docker Airflow Cluster
+1. Start services (`docker compose up -d`). Note `docker-compose.override.yml` mounts both `3.3_airflow_dag.py` and `./solutions:/opt/airflow/solutions`.
+2. Open [http://localhost:8081](http://localhost:8081) (`admin` / `admin`) and unpause/trigger `presight_etl_pipeline` (`0 6 * * *` `Asia/Dubai`, tags: `['presight', 'etl', 'assessment']`), or trigger via CLI:
    ```bash
-   docker compose up -d
+   docker exec presight-airflow-webserver airflow dags trigger presight_etl_pipeline
    ```
-2. **Access Airflow Web UI:**
-   Open your browser and navigate to:
-   - **URL:** [http://localhost:8081](http://localhost:8081)
-   - **Username:** `admin`
-   - **Password:** `admin`
-3. **Verify DAG Deployment:**
-   The production DAG is registered as **`presight_etl_pipeline`**:
-   - **Schedule:** `0 6 * * *` (Daily at 06:00 AM UAE Time / `Asia/Dubai`)
-   - **Owner:** `presight_data_engineering`
-   - **Tags:** `presight`, `etl`, `production`, `pillar_3`
-4. **Trigger DAG Execution:**
-   - **Via Web UI:** Toggle the DAG to **Active (Unpause)**, then click the **Trigger DAG (▶)** button on the right.
-   - **Via Docker CLI:** Run the trigger command directly from your terminal:
-     ```bash
-     docker exec presight-airflow-webserver airflow dags trigger presight_etl_pipeline
-     ```
-5. **Inspect Execution & Graph Flow:**
-   In the Airflow Graph View, observe the pipeline stages:
-   ```text
-                     ┌─► [extract_projects]     ─┐
-                     │                           │
-     [start] ────────┼─► [extract_employees]    ─┼─► [validate_data_quality]
-                     │                           │           │ (DQ Gate)
-                     └─► [extract_transactions] ─┘           ▼
-                                                    [transform_and_enrich]
-                                                             │
-                                                             ▼
-                                                       [load_to_output]
-                                                             │
-                                                             ▼
-                                                 [generate_pipeline_report]
-                                                             │
-                                                             ▼
-                                                           [end]
-   ```
-   - **Quality Gate:** If raw inputs contain duplicate primary keys, negative amounts, or unapproved domains, `validate_data_quality` halts the run immediately.
-   - **XCom Telemetry:** Passes extracted row counts across tasks and generates exclusively `outputs/pipeline_report_<DATE>.txt` (per specification, intermediate CSV files are not generated).
 
-#### Option B: Standalone Local Simulation Runner (Quick Unit Test)
-To test and verify the complete DAG logic locally without running Docker:
+#### Option B: Standalone Local Simulation Runner
 ```bash
-python "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
+python "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"
 ```
-This executes all 5 stages sequentially using an internal mock execution context, validates the DQ gate, performs vectorized transformations in-memory, and generates solely `outputs/pipeline_report_<DATE>.txt`.
+**Artifacts Generated:** `outputs/results/Akhilesh/03_big_data/etl_outputs/*` and `outputs/results/Akhilesh/03_big_data/pipeline_report_<DATE>.txt`.
 
 ---
 
-## 8. Pillar 4 — Infrastructure & Governance
+## 7. Pillar 4 — Infrastructure & Governance
 
-### 8.1 Run Data Quality Check Framework
+### 7.1 Run Data Quality Framework
 ```bash
-python "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
+python "solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py"
 ```
-**Artifacts Generated:**
-Markdown and JSON quality reports written to `outputs/results/Akhilesh/04_infrastructure/`:
-- `dq_report_projects.md` & `dq_report_projects.json`
-- `dq_report_employees.md` & `dq_report_employees.json`
-- `dq_report_transactions.md` & `dq_report_transactions.json`
-- `dq_report_employees_salary_history.md` & `dq_report_employees_salary_history.json`
+**Artifacts Generated (in `outputs/results/Akhilesh/04_infrastructure/` and mirrored to `outputs/`):**
+* `dq_report_projects.md` / `.json`
+* `dq_report_employees.md` / `.json`
+* `dq_report_transactions.md` / `.json`
+* `dq_report_employees_salary_history.md` / `.json`
 
-### 8.2 Containerized ETL Execution (Task 4.1)
+### 7.2 Containerised ETL Execution (Task 4.1)
 
 #### Option 1: Docker Compose (Recommended / Task 4.1 Bonus)
-Run with automatic volume mounting in a single command:
 ```bash
-docker-compose run etl
-# or: docker compose run etl
+docker-compose run --rm --build etl
 ```
 
 #### Option 2: Standard Docker CLI
 * **Windows (PowerShell):**
   ```powershell
-  docker build -f "solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
+  docker build -t presight-etl:latest .
   docker run --rm -v "${PWD}/outputs:/app/outputs" presight-etl:latest
   ```
-* **Windows (Command Prompt):**
+* **Windows (CMD):**
   ```cmd
-  docker build -f "solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
+  docker build -t presight-etl:latest .
   docker run --rm -v "%cd%/outputs:/app/outputs" presight-etl:latest
   ```
 * **macOS / Linux:**
   ```bash
-  docker build -f "solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
+  docker build -t presight-etl:latest .
   docker run --rm -v "$(pwd)/outputs:/app/outputs" presight-etl:latest
   ```
 
-### 8.3 Task 4.3 — Data Governance Document
-Review the comprehensive 45-column compliance document (UAE PDPL & GDPR):
-- Source file: `solutions/submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md`
-- Output artifact: `outputs/results/Akhilesh/04_infrastructure/4.3_data_governance_document.md`
+### 7.3 Review Data Governance Document
+* Source file: [`solutions/submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md`](solutions/submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md)
 
 ---
 
-## 9. Inspect Generated Outputs
-
-All solution artifacts are organized by pillar:
-- `outputs/results/Akhilesh/01_foundations/`
-- `outputs/results/Akhilesh/02_sql_and_viz/`
-- `outputs/results/Akhilesh/03_big_data/`
-- `outputs/results/Akhilesh/04_infrastructure/`
-
----
-
-## 10. Troubleshooting & Common Fixes
+## 8. Troubleshooting & Quick Execution Summary
 
 | Issue | Root Cause | Solution |
 | :--- | :--- | :--- |
-| **PowerShell script execution blocked** (`PSSecurityException` / `UnauthorizedAccess`) | Windows PowerShell script execution policy defaults to restricted | In PowerShell, run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process` before activating, or use Command Prompt (`venv\Scripts\activate.bat`). |
-| **Command syntax error on `1.1&1.3_etl_pipeline.py`** | `&` is a reserved shell operator | Always quote the path: `python "solutions/.../1.1&1.3_etl_pipeline.py"`. |
-| **`python` command not found on macOS/Linux** | Systems default to `python3` | Use `python3 -m venv venv` and `python3 <script_name>.py`. |
-| **Docker volume path resolution error** | Platform syntax differences for current directory | Use `docker-compose run etl` (platform-independent), or use `${PWD}` in PowerShell, `%cd%` in CMD, and `$(pwd)` in macOS/Linux. |
-| **DuckDB CLI command not recognized** | Standalone binary not added to PATH | Use the provided inline Python alternative under each SQL step. |
+| **PowerShell script execution blocked** | Default restricted execution policy | Run `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process` before `venv\Scripts\activate`. |
+| **Command syntax error on `1.1&1.3_etl_pipeline.py`** | `&` is a reserved shell operator | Always quote the path: `python "solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"`. |
+| **PySpark `JavaPackage` / `SPARK_HOME` error** | External `SPARK_HOME` overriding bundled JARs | `3.1_spark_events_pipeline.py` clears `SPARK_HOME` automatically and pins `PYSPARK_PYTHON` to `sys.executable`. |
+| **Docker Linux path casing** | Windows NTFS `akhilesh` vs `Akhilesh` | Dockerfiles target `akhilesh` with an `Akhilesh -> akhilesh` symlink; Python loaders resolve segments case-insensitively. |
 
----
-
-## 11. Quick Execution Summary
-
-### Windows (PowerShell)
 ```powershell
-python -m venv venv
-Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope Process
-venv\Scripts\activate
-pip install -r requirements.txt
-docker compose up -d
-
-python "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
-python "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
-python "solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py"
-python "solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
-python "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
-python "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
-docker-compose run etl
-```
-
-### macOS / Linux (bash / zsh)
-```bash
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-docker compose up -d
-
-python3 "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
-python3 "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
-python3 "solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py"
-python3 "solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
-python3 "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
-python3 "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
-docker-compose run etl
+# Full Windows PowerShell End-to-End Run
+python "solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
+duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
+duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql"
+duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql"
+python "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"
+python "solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both
+python "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"
+python "solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py"
+docker-compose run --rm --build etl
 ```
