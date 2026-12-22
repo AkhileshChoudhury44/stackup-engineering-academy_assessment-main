@@ -46,7 +46,7 @@ These are installed automatically by `pip install -r requirements.txt` (no separ
 | 7 | **PySpark** | 3.4+ | Distributed data processing (Task 3.1) |
 | 8 | **kafka-python** | 2.0+ | Kafka client (Task 3.2) |
 | 9 | **Apache Airflow** | 2.7+ | Workflow orchestration (Task 3.3) |
-| 10 | **DuckDB** | 0.9+ | Embedded SQL engine (Tasks 1.2, 2.1, 2.3) |
+| 10 | **PostgreSQL** | 15 | SQL engine, runs in docker-compose (Tasks 1.2, 2.1, 2.3) |
 | 11 | **Pandas** | 2.0+ | Data manipulation |
 | 12 | **PyArrow** | 12.0+ | Parquet read/write |
 

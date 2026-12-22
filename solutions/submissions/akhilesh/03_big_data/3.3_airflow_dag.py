@@ -10,7 +10,7 @@ BUSINESS SCENARIO & ARCHITECTURAL OVERVIEW:
 ------------------------------------------
 The daily enterprise project management platform generates thousands of financial
 transactions, employee role transitions, and project status updates. While Pillars 1
-and 2 established vectorized Pandas and DuckDB logic, enterprise production requires
+and 2 established vectorized Pandas and PostgreSQL logic, enterprise production requires
 automated workflow orchestration with:
   1. Guaranteed Temporal Scheduling: Runs daily at 06:00 AM UAE Time (Asia/Dubai, UTC+4),
      timed to conclude before business hours start in Abu Dhabi and Dubai.
@@ -431,7 +431,7 @@ if DAG:
         default_args=default_args,
         description="Daily automated production ETL pipeline with data quality gate",
         schedule="0 6 * * *",       # Daily at 06:00 AM UAE Time (Asia/Dubai)
-        start_date=datetime(2025, 1, 1, tzinfo=local_tz),
+        start_date=pendulum.datetime(2025, 1, 1, tz="Asia/Dubai"),
         catchup=False,               # Do not backfill historical days upon activation
         max_active_runs=1,           # Enforce serial daily runs to avoid file write contention
         tags=["presight", "etl", "assessment"],

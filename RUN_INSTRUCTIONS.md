@@ -4,7 +4,7 @@ This guide provides step-by-step execution instructions, architectural design no
 
 **Candidate / Trainee:** Akhilesh  
 **Submission Folder:** `solutions/submissions/akhilesh/`  
-**Execution Environment:** Windows 11 / Python 3.11 / DuckDB / PySpark / Apache Kafka / Apache Airflow / Docker
+**Execution Environment:** Windows 11 / Python 3.11 / PostgreSQL / PySpark / Apache Kafka / Apache Airflow / Docker
 
 ---
 
@@ -55,7 +55,7 @@ All tasks across the four pillars (**1.1 through 4.3**) have been implemented an
 * **Shared ETL Modules & Output Persistence:** `transform_and_enrich` and `load_to_output` reuse shared Pillar 1/2 functions (resolved case-insensitively via `_resolve_ci_path`) and persist CSVs via `write_outputs()`, while `generate_pipeline_report` pulls raw/clean counts, DQ summary, and file paths via XCom.
 
 ### 2.5 Infrastructure, Governance & DQ Framework (Tasks 4.1–4.3)
-* **Multi-Stage Docker & Compose Override:** `Dockerfile` and `4.1_Dockerfile` use a `python:3.11-slim` multi-stage build with pinned dependencies (`pandas==2.2.2`, `numpy==1.26.4`, `duckdb==0.10.2`), compatibility symlink (`Akhilesh -> akhilesh`), and `docker-compose.override.yml` (`docker-compose run --rm --build etl`).
+* **Multi-Stage Docker & Compose Override:** `Dockerfile` and `4.1_Dockerfile` use a `python:3.11-slim` multi-stage build with pinned dependencies (`pandas==2.2.2`, `numpy==1.26.4`), compatibility symlink (`Akhilesh -> akhilesh`), and `docker-compose.override.yml` (`docker-compose run --rm --build etl`).
 * **Complete 45-Column Governance Document:** Catalogs all 45 canonical columns across all 4 datasets with UAE PDPL (Federal Decree Law No. 45/2021), EU GDPR, UAE Labor Law 10-year retention rules, least-privilege RBAC, and Mermaid/ASCII lineage diagrams.
 * **Extensible DQ Framework:** Supports `DQ_CONFIG` rules for completeness, single & composite PKs, numeric ranges (`allow_null`), non-future dates, date ordering, non-negativity, foreign keys, permitted values, plus 3-sigma outliers, distribution skew, and freshness checks.
 
@@ -126,9 +126,8 @@ python "solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
 
 ### 4.2 Build Star Schema & SCD Type 2 DDL (`1.2_data_model.sql`)
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql"
+python "solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py"
 ```
-*(Python fallback if DuckDB CLI is not on PATH: `python -c "import duckdb; con=duckdb.connect('presight_warehouse.duckdb'); con.execute(open('solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql', encoding='utf-8').read()); print('Data model created successfully!')"`)*
 
 ---
 
@@ -143,12 +142,12 @@ python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
 
 ### 5.2 Execute Six Analytical Business Queries
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.2_queries.sql
 ```
 
 ### 5.3 Execute Query Optimisation & EXPLAIN Benchmarks
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.3_Explain.sql
 ```
 
 ### 5.4 Open Power BI Dashboard (Task 2.4)
@@ -240,10 +239,10 @@ docker-compose run --rm --build etl
 ```powershell
 # Full Windows PowerShell End-to-End Run
 python "solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql"
+python "solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py"
 python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.2_queries.sql
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.3_Explain.sql
 python "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"
 python "solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both
 python "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"

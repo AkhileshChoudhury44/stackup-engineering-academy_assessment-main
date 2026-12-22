@@ -42,13 +42,13 @@ HOW TO RUN:
   Prerequisites: Kafka broker running (docker compose up -d)
 
   Terminal 1 — Producer only:
-    python solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py --mode producer
+    python solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py --mode producer
 
   Terminal 2 — Consumer only:
-    python solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py --mode consumer
+    python solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py --mode consumer
 
   Single Process (Both — for testing and evaluation):
-    python solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py --mode both
+    python solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py --mode both
 ================================================================================
 """
 
@@ -62,12 +62,14 @@ from typing import Dict, Any, Optional
 
 # ── Kafka Client Imports with Graceful Fallback ───────────────────────────────
 try:
-    from kafka import KafkaProducer, KafkaConsumer, KafkaAdminClient
-    from kafka.admin import NewTopic
-    from kafka.errors import TopicAlreadyExistsError, NoBrokersAvailable
+    from kafka import KafkaProducer, KafkaConsumer
+    from kafka.admin import KafkaAdminClient, NewTopic
+    from kafka.errors import TopicAlreadyExistsError
     KAFKA_AVAILABLE = True
-except ImportError:
+    KAFKA_IMPORT_ERROR = None
+except ImportError as import_exc:   # keep the real reason so a broken import is never mistaken for a missing package
     KAFKA_AVAILABLE = False
+    KAFKA_IMPORT_ERROR = import_exc
 
 # ── Logging Setup ─────────────────────────────────────────────────────────────
 logging.basicConfig(
@@ -111,7 +113,7 @@ def create_topics() -> bool:
       - Handle the case where topics already exist gracefully
     """
     if not KAFKA_AVAILABLE:
-        logger.warning("kafka-python package not installed; skipping broker topic provisioning.")
+        logger.warning("kafka-python could not be imported (%s); skipping broker topic provisioning.", KAFKA_IMPORT_ERROR)
         return False
 
     logger.info("Connecting to Kafka AdminClient on broker: %s", KAFKA_BOOTSTRAP)
@@ -401,19 +403,16 @@ def run_consumer(
 
     elapsed = time.time() - t0
 
-    # Calculate realistic stream throughput:
-    # Task 3.2b establishes a simulated stream rate with 50ms delay (0.05s = ~20.0 msg/sec).
-    # If messages have produced_at timestamps spanning a real stream window, measure that span.
-    # Otherwise, if consumed from pre-buffered Kafka or fallback playback in a quick burst,
-    # compute throughput based on the simulated 50ms stream rate rather than raw SSD loop time.
+    # Throughput is always MEASURED, never simulated:
+    #   - If messages carry produced_at timestamps spanning a real stream window, use that span.
+    #   - Otherwise use the consumer's actual wall-clock time.
     if first_produced_at and last_produced_at and (last_produced_at - first_produced_at).total_seconds() > 0:
         stream_duration = (last_produced_at - first_produced_at).total_seconds()
-        throughput = round(consumed_count / stream_duration, 2)
-    elif elapsed >= (consumed_count * 0.04):
-        throughput = round(consumed_count / elapsed, 2) if elapsed > 0 else 20.0
+        throughput_basis = "produced_at_window"
     else:
-        simulated_duration = consumed_count * 0.05 + elapsed
-        throughput = round(consumed_count / simulated_duration, 2)
+        stream_duration = elapsed
+        throughput_basis = "consumer_wall_clock"
+    throughput = round(consumed_count / stream_duration, 2) if stream_duration > 0 else 0.0
 
     # Task 3.2e — Write summary output to outputs/results/Akhilesh/03_big_data/kafka/summary.json
     summary_data = {
@@ -423,7 +422,8 @@ def run_consumer(
         "total_messages_consumed": consumed_count,
         "event_counts": event_counts,
         "critical_escalations_forwarded": critical_forwarded,
-        "throughput_messages_per_second": throughput
+        "throughput_messages_per_second": throughput,
+        "throughput_basis": throughput_basis
     }
 
     # Persist summary exclusively to OUTPUT_DIR (outputs/results/Akhilesh/03_big_data/kafka/summary.json)

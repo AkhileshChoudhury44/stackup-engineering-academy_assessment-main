@@ -17,7 +17,7 @@ apache-airflow>=2.7.0
 pyarrow>=12.0.0       # Parquet read/write
 
 # Database connectivity
-duckdb>=0.9.0         # Recommended local SQL engine for Task 2.1
+psycopg2-binary>=2.9.9  # PostgreSQL driver (Tasks 1.2, 2.1, 2.3)
 sqlalchemy>=2.0.0
 
 # Data quality (optional — you may also implement checks manually)

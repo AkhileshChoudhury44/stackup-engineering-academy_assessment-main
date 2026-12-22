@@ -34,5 +34,3 @@ outputs/
 htmlcov/
 .idea/
 .vscode/
-*.duckdb
-*.duckdb.wal

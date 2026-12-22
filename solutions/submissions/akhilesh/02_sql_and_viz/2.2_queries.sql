@@ -2,14 +2,15 @@
 -- StackUp Engineering Academy — Data Engineering Assessment
 -- Pillar 2: SQL & Data Visualization — Task 2.1: Six Business Queries
 -- Trainee: Akhilesh
--- Database Target: DuckDB / ANSI SQL (PostgreSQL compatible)
+-- Database Target: PostgreSQL 15
 --
 -- PREREQUISITE:
 --   Run Pillar 1 Task 1.2 first to build and populate the 6-table Star Schema:
---     duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql"
+--     python solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py
 --
 -- HOW TO RUN:
---   duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql"
+--   python solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py 2.2_queries.sql
+--   or: docker exec -i presight-postgres psql -U presight -d presight_warehouse < solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql
 -- =============================================================
 
 
@@ -55,9 +56,9 @@ FROM dim_project p
 JOIN dim_employee e
   ON e.employee_id = p.project_manager_id
  AND e.is_current = TRUE
-WHERE p.status = 'In Progress'
-   OR p.status_category = 'Active'
-GROUP BY e.full_name, e.email
+WHERE p.status_category = 'Active'   -- 'In Progress' maps to 'Active' in Task 1.1
+-- Group by the natural key: employee names are not unique (270 duplicate names in employees.csv)
+GROUP BY e.employee_id, e.full_name, e.email
 HAVING count(p.project_key) > 3
 ORDER BY active_project_count DESC, combined_budget_responsibility DESC;
 
@@ -67,8 +68,8 @@ ORDER BY active_project_count DESC, combined_budget_responsibility DESC;
 -- Concentration risk: HIGH if > 10%, MEDIUM if 5–10%, else NORMAL.
 --
 -- DATASET AUDIT NOTE:
---   Across 50,000 transactions and 250+ vendors, the largest single vendor share
---   is ~1.18%, so strict '> 5.0' returns 0 rows. Remove the WHERE filter and add
+--   Across 50,000 transactions the largest single vendor share is ~4.36%, so strict
+--   '> 5.0' returns 0 rows on this dataset. Remove the WHERE filter and add
 --   LIMIT 10 to inspect the top portfolio vendors (used in Task 2.4 Donut Chart).
 -- ---------------------------------------------------------------------------
 WITH vendor_spend AS (
@@ -129,7 +130,7 @@ ORDER BY open_transaction_value DESC;
 -- ---------------------------------------------------------------------------
 WITH monthly AS (
     SELECT
-        strftime(d.full_date, '%Y-%m') AS year_month,
+        to_char(d.full_date, 'YYYY-MM') AS year_month,
         f.category,
         sum(f.amount_aed) AS monthly_spend
     FROM fact_transactions f

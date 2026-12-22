@@ -34,6 +34,7 @@ outputs/
 htmlcov/
 .idea/
 .vscode/
-*.duckdb
-*.duckdb.wal
 
+
+# Not needed by the ETL image (Spark/Kafka event stream, ~35MB)
+datasets/events_stream/

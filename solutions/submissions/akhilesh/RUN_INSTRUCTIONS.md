@@ -1,6 +1,6 @@
 # How to Execute This Assessment Project
 
-This guide provides step-by-step instructions to run the entire assessment project locally across **Windows (PowerShell & Command Prompt)** and **macOS / Linux (bash & zsh)** using the solutions in `solutions/submissions/Akhilesh/`.
+This guide provides step-by-step instructions to run the entire assessment project locally across **Windows (PowerShell & Command Prompt)** and **macOS / Linux (bash & zsh)** using the solutions in `solutions/submissions/akhilesh/`.
 
 ---
 
@@ -9,7 +9,7 @@ Open your terminal or IDE (such as VS Code) and navigate to the repository root 
 
 ```bash
 # Verify you are in the project root containing datasets/, starter_files/, and requirements.txt
-cd stackup-engineering-academy_assessment-main
+cd stackup-engineering-academy_assessment-main-main
 ```
 
 ---
@@ -86,19 +86,20 @@ Once initialized, access the management interfaces:
 > **Note:** Enclose file paths containing `&` in quotes to prevent shell interpretation issues.
 
 ```bash
-python "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
+python "solutions/submissions/akhilesh/01_Foundations/1.1&1.3_etl_pipeline.py"
 ```
 **Artifacts Generated:**
 - `outputs/results/Akhilesh/01_foundations/projects_clean.csv`
 - `outputs/results/Akhilesh/01_foundations/employees_clean.csv`
 - `outputs/results/Akhilesh/01_foundations/data_quality_report.txt`
 
-### 5.2 Build Star Schema & SCD Type 2 DDL (`1.2_data_model.sql`)
-Run directly via the DuckDB CLI:
+### 5.2 Build Star Schema & SCD Type 2 in PostgreSQL (`1.2_load_warehouse.py` + `1.2_data_model.sql`)
+> **PostgreSQL prerequisites** (once): `docker compose up -d postgres` (service `presight-postgres`, `localhost:5432`, user `presight`, password `presight123`) and `pip install psycopg2-binary`. The loader creates the `presight_warehouse` database itself. Override the connection with the standard `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` variables.
+
+Run from the repository root:
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
+python "solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py"
 ```
-*(If DuckDB CLI is not installed, run via Python: `python -c "import duckdb; con=duckdb.connect('presight_warehouse.duckdb'); con.execute(open('solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql', encoding='utf-8').read()); print('Data model created successfully!')"`)*
 
 ---
 
@@ -106,7 +107,7 @@ duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundatio
 
 ### 6.1 Run Full 50K Transactions ETL
 ```bash
-python "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
+python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
 ```
 **Artifacts Generated:**
 - All three cleaned DataFrames persisted as CSVs directly in `outputs/` (and `outputs/results/Akhilesh/02_sql_and_viz/`):
@@ -118,34 +119,33 @@ python "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
 
 ### 6.2 Execute Six Analytical Business Queries
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.2_queries.sql
 ```
-*(Python alternative: `python -c "import duckdb; con=duckdb.connect('presight_warehouse.duckdb'); con.execute(open('solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql', encoding='utf-8').read()); print('All queries executed successfully!')"`)*
 
 ### 6.3 Execute Query Optimization & EXPLAIN Benchmarks
 ```bash
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.3_Explain.sql
 ```
 
 ### 6.4 Task 2.4 — Visualization & Power BI Dashboard
 The executive project spend performance dashboard is present in:
-- `solutions/submissions/Akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`
+- `solutions/submissions/akhilesh/02_sql_and_viz/2.4_Dashboard.pbix`
 Open directly in Power BI Desktop (Windows) to interact with KPI cards, spend trajectories, and dynamic slicers.
 
 ---
 
 ## 7. Pillar 3 — Big Data Processing
 
-### 7.1 Run PySpark Batch Events Pipeline (100K Events)
+### 7.1 Run PySpark Batch Events Pipeline (100K Events, about 2 minutes on a laptop)
 ```bash
-python "solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py"
+python "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"
 ```
 **Artifacts Generated:**
-Creates 5 partitioned Parquet tables in `outputs/results/Akhilesh/03_big_data/spark/`.
+Creates 5 Parquet tables (two partitioned) in `outputs/results/Akhilesh/03_big_data/spark/`.
 
 ### 7.2 Run Kafka Streaming Producer & Consumer
 ```bash
-python "solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
+python "solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
 ```
 **Artifacts Generated:**
 Routes critical events to `presight.escalations.critical` and writes:
@@ -170,7 +170,7 @@ The pipeline can be executed in two modes: within the live Docker Airflow cluste
    The production DAG is registered as **`presight_etl_pipeline`**:
    - **Schedule:** `0 6 * * *` (Daily at 06:00 AM UAE Time / `Asia/Dubai`)
    - **Owner:** `presight_data_engineering`
-   - **Tags:** `presight`, `etl`, `production`, `pillar_3`
+   - **Tags:** `presight`, `etl`, `assessment`
 4. **Trigger DAG Execution:**
    - **Via Web UI:** Toggle the DAG to **Active (Unpause)**, then click the **Trigger DAG (▶)** button on the right.
    - **Via Docker CLI:** Run the trigger command directly from your terminal:
@@ -196,13 +196,13 @@ The pipeline can be executed in two modes: within the live Docker Airflow cluste
                                                              ▼
                                                            [end]
    ```
-   - **Quality Gate:** If raw inputs contain duplicate primary keys, negative amounts, or unapproved domains, `validate_data_quality` halts the run immediately.
-   - **XCom Telemetry:** Passes extracted row counts across tasks and outputs `pipeline_report_<DATE>.txt` directly to `outputs/`.
+   - **Quality Gate:** If a key column is under 80% complete, or primary keys are duplicated, or transaction amounts are negative, `validate_data_quality` halts the run immediately.
+   - **XCom Telemetry:** Passes extracted row counts across tasks and outputs `pipeline_report_<DATE>.txt` to `outputs/results/Akhilesh/03_big_data/`.
 
 #### Option B: Standalone Local Simulation Runner (Quick Unit Test)
 To test and verify the complete DAG logic locally without running Docker:
 ```bash
-python "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
+python "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"
 ```
 This executes all 5 stages sequentially using an internal mock execution context, validates the DQ gate, performs vectorized transformations, and generates `pipeline_report_<DATE>.txt`.
 
@@ -212,7 +212,7 @@ This executes all 5 stages sequentially using an internal mock execution context
 
 ### 8.1 Run Data Quality Check Framework
 ```bash
-python "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
+python "solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py"
 ```
 **Artifacts Generated:**
 Markdown and JSON quality reports written to `outputs/results/Akhilesh/04_infrastructure/`:
@@ -233,24 +233,24 @@ docker-compose run etl
 #### Option 2: Standard Docker CLI
 * **Windows (PowerShell):**
   ```powershell
-  docker build -f "solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
+  docker build -f "solutions/submissions/akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
   docker run --rm -v "${PWD}/outputs:/app/outputs" presight-etl:latest
   ```
 * **Windows (Command Prompt):**
   ```cmd
-  docker build -f "solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
+  docker build -f "solutions/submissions/akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
   docker run --rm -v "%cd%/outputs:/app/outputs" presight-etl:latest
   ```
 * **macOS / Linux:**
   ```bash
-  docker build -f "solutions/submissions/Akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
+  docker build -f "solutions/submissions/akhilesh/04_infrastructure/4.1_Dockerfile" -t presight-etl:latest .
   docker run --rm -v "$(pwd)/outputs:/app/outputs" presight-etl:latest
   ```
 
 ### 8.3 Task 4.3 — Data Governance Document
 Review the comprehensive 45-column compliance document (UAE PDPL & GDPR):
-- Source file: `solutions/submissions/Akhilesh/04_infrastructure/4.3_data_governance_document.md`
-- Output artifact: `outputs/results/Akhilesh/04_infrastructure/4.3_data_governance_document.md`
+- Source file: `solutions/submissions/akhilesh/04_infrastructure/4.3_data_governance_document.md`
+- Output artifact: `outputs/data_governance_document.md`
 
 ---
 
@@ -272,7 +272,9 @@ All solution artifacts are organized by pillar:
 | **Command syntax error on `1.1&1.3_etl_pipeline.py`** | `&` is a reserved shell operator | Always quote the path: `python "solutions/.../1.1&1.3_etl_pipeline.py"`. |
 | **`python` command not found on macOS/Linux** | Systems default to `python3` | Use `python3 -m venv venv` and `python3 <script_name>.py`. |
 | **Docker volume path resolution error** | Platform syntax differences for current directory | Use `docker-compose run etl` (platform-independent), or use `${PWD}` in PowerShell, `%cd%` in CMD, and `$(pwd)` in macOS/Linux. |
-| **DuckDB CLI command not recognized** | Standalone binary not added to PATH | Use the provided inline Python alternative under each SQL step. |
+| **`docker compose run etl` cannot find the Dockerfile** | Compose override must be used from the repo root | Run it from the repository root where `docker-compose.override.yml` lives. |
+| **`connection refused` on port 5432** | PostgreSQL container is not running | `docker compose up -d postgres` (or `docker start presight-postgres` if the container already exists). |
+| **`No module named psycopg2`** | Driver not installed | `pip install psycopg2-binary` (also in `requirements.txt`). |
 
 ---
 
@@ -286,15 +288,15 @@ venv\Scripts\activate
 pip install -r requirements.txt
 docker compose up -d
 
-python "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
-python "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
-python "solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py"
-python "solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
-python "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
-python "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
+python "solutions/submissions/akhilesh/01_Foundations/1.1&1.3_etl_pipeline.py"
+python "solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py"
+python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.2_queries.sql
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.3_Explain.sql
+python "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"
+python "solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
+python "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"
+python "solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py"
 docker-compose run etl
 ```
 
@@ -305,14 +307,14 @@ source venv/bin/activate
 pip install -r requirements.txt
 docker compose up -d
 
-python3 "solutions/submissions/Akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/01_foundations/1.2_data_model.sql"
-python3 "solutions/submissions/Akhilesh/02_sql_and_viz/2.1_etl_full.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.2_queries.sql"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/Akhilesh/02_sql_and_viz/2.3_Explain.sql"
-python3 "solutions/submissions/Akhilesh/03_big_data/3.1_spark_events_pipeline.py"
-python3 "solutions/submissions/Akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
-python3 "solutions/submissions/Akhilesh/03_big_data/3.3_airflow_dag.py"
-python3 "solutions/submissions/Akhilesh/04_infrastructure/4.2_dq_framework.py"
+python3 "solutions/submissions/akhilesh/01_Foundations/1.1&1.3_etl_pipeline.py"
+python "solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py"
+python3 "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.2_queries.sql
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.3_Explain.sql
+python3 "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"
+python3 "solutions/submissions/akhilesh/03_big_data/3.2_kafka_streaming.py" --mode both --max 1000
+python3 "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"
+python3 "solutions/submissions/akhilesh/04_infrastructure/4.2_dq_framework.py"
 docker-compose run etl
 ```

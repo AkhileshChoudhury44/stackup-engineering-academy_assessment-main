@@ -2,7 +2,7 @@
 ## Comprehensive Submission Notes & Architectural Remediation Dossier
 **Candidate / Trainee:** Akhilesh  
 **Submission Repository:** `solutions/submissions/akhilesh/`  
-**Execution Environment:** Windows 11 / Python 3.11 / DuckDB / PySpark / Apache Kafka / Apache Airflow / Docker  
+**Execution Environment:** Windows 11 / Python 3.11 / PostgreSQL / PySpark / Apache Kafka / Apache Airflow / Docker  
 
 ---
 
@@ -57,7 +57,7 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 * **Regulatory Compliance:** Rigorous alignment with UAE Federal Decree Law No. 45/2021 (UAE PDPL), EU GDPR, and statutory 10-year retention policies under UAE Labor Law.
 
 ### 2.6 Minimal Pinned Docker Container & Compose Override (Task 4.1 Bonus)
-* Pinned lightweight dependencies (`pandas==2.2.2`, `numpy==1.26.4`, `duckdb==0.10.2`), reducing the multi-stage container footprint from > 2 GB down to < 250 MB, with an `Akhilesh -> akhilesh` compatibility symlink for Linux containers.
+* Pinned lightweight dependencies (`pandas==2.2.2`, `numpy==1.26.4`), reducing the multi-stage container footprint from > 2 GB down to < 250 MB, with an `Akhilesh -> akhilesh` compatibility symlink for Linux containers.
 * **Docker Compose Override (`docker-compose.override.yml`):** Allows running the ETL container via `docker-compose run --rm --build etl` and mounts `./solutions` and `3.3_airflow_dag.py` into Airflow.
 
 ---
@@ -67,12 +67,12 @@ All tasks across the four pillars (from **1.1 through 4.3**) have been reviewed,
 ```bash
 # Pillar 1 — Foundations (Tasks 1.1, 1.2, 1.3)
 python "solutions/submissions/akhilesh/01_foundations/1.1&1.3_etl_pipeline.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/01_foundations/1.2_data_model.sql"
+python "solutions/submissions/akhilesh/01_Foundations/1.2_load_warehouse.py"
 
 # Pillar 2 — SQL & Data Visualization (Tasks 2.1, 2.2, 2.3)
 python "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.2_queries.sql"
-duckdb presight_warehouse.duckdb -f "solutions/submissions/akhilesh/02_sql_and_viz/2.3_Explain.sql"
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.2_queries.sql
+python "solutions/submissions/akhilesh/02_sql_and_viz/run_sql.py" 2.3_Explain.sql
 
 # Pillar 3 — Big Data Processing (Tasks 3.1, 3.2, 3.3)
 python "solutions/submissions/akhilesh/03_big_data/3.1_spark_events_pipeline.py"

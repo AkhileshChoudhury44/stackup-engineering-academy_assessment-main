@@ -23,10 +23,6 @@ wheels/
 .installed.cfg
 *.egg
 
-# DuckDB database files and write-ahead logs
-*.duckdb
-*.duckdb.wal
-presight_warehouse.duckdb
 
 # Virtual Environments
 .venv/

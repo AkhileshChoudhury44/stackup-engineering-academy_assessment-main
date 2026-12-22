@@ -4,16 +4,16 @@
 ================================================================================
 
 1. RUN METADATA
-   - Run Timestamp:           2026-12-16 10:58:20 UTC
-   - Pipeline Execution Time: 0.80 seconds
-   - Performance SLA Status:  PASS (0.80s < 30.00s Target)
+   - Run Timestamp:           2026-12-22 15:47:20 UTC
+   - Pipeline Execution Time: 0.96 seconds
+   - Performance SLA Status:  PASS (0.96s vs 30.00s Target)
 
 2. DATASET ROW COUNTS (BEFORE VS. AFTER)
    -----------------------------------------------------------------------------
    Dataset         | Raw Input Rows | Cleaned Output Rows | Variance / Net Delta
    -----------------------------------------------------------------------------
    Projects        | 500            | 500                 | 0 (Schema Enriched)
-   Employees       | 1000           | 1000                | 0 (Deduplicated)
+   Employees       | 1000           | 1000                | 0 (Duplicate IDs removed)
    Transactions    | 50000          | 50000               | 0 (Preserved & Enriched)
    -----------------------------------------------------------------------------
 
@@ -31,7 +31,7 @@
       - Imputed unparseable/implausible hire dates using level-grouped median.
       - Corrected negative years of experience using absolute value transformations.
       - Reassigned self-referencing managers (employee_id == manager_id) to executive root EMP0000.
-      - Remediated Junior salary outliers (> 50,000 AED) to median Junior baseline.
+      - Replaced salaries outside the plausible band for their level with the median salary of that level.
       - Flagged status conflicts and retained 12 canonical columns plus 6 explicit dq_* audit flags.
 
    C. Transactions Dataset:

@@ -1,8 +1,8 @@
 # Data Quality Report
 
-Checks run: 8
+Checks run: 9
 Checks passed: 7
-Checks failed: 1
+Checks failed: 2
 
 Each row below explains what was tested, the measured value, the expected rule, and whether the row-level check passed.
 
@@ -16,3 +16,4 @@ Each row below explains what was tested, the measured value, the expected rule, 
 | foreign_key:project_id | transactions | True | 0 | Checks whether the reference key exists in the related table. | project_id | 0 missing rows | Match values in projects.project_id |
 | foreign_key:approved_by | transactions | True | 0 | Checks whether the reference key exists in the related table. | approved_by | 0 missing rows | Match values in employees.employee_id |
 | permitted_values:payment_status | transactions | True | 0 | Checks that values belong to the allowed category list ['Paid', 'Pending', 'Disputed', 'Cancelled']. | payment_status | 0 invalid values | Values in ['Paid', 'Pending', 'Disputed', 'Cancelled'] |
+| outlier_zscore:amount | transactions | False | 1593 | Detects numeric values exceeding 3.0 standard deviations from the mean. | amount | 1593 outliers | Zero values > 3.0 sigma |

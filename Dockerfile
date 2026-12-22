@@ -17,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install pinned minimal dependencies via requirements.txt
-RUN printf "pandas==2.2.2\nnumpy==1.26.4\nduckdb==0.10.2\n" > /build/requirements.txt && \
+RUN printf "pandas==2.2.2\nnumpy==1.26.4\n" > /build/requirements.txt && \
     pip install --no-cache-dir --user \
     --default-timeout=1000 \
     --retries 10 \
@@ -50,6 +50,6 @@ RUN if [ -d "/app/solutions/submissions/akhilesh" ] && [ ! -e "/app/solutions/su
 RUN mkdir -p /app/outputs && chmod 777 /app/outputs
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-    CMD python -c "import pandas, numpy, duckdb; print('Health OK')" || exit 1
+    CMD python -c "import pandas, numpy; print('Health OK')" || exit 1
 
 ENTRYPOINT ["python", "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"]

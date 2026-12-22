@@ -62,7 +62,20 @@ DQ_CONFIG: Dict[str, Any] = {
             "years_experience": {"min": 0, "max": 50}
         },
         "consistency_rules": [
-            {"type": "non_negative", "column": "years_experience"}
+            {"type": "non_negative", "column": "years_experience"},
+            # Cross-column rule: salary must sit inside the band for the employee's level
+            {
+                "type": "level_salary_band",
+                "level_column": "level",
+                "salary_column": "salary",
+                "bands": {
+                    "Junior": [8_000, 25_000],
+                    "Mid": [14_000, 32_000],
+                    "Senior": [22_000, 45_000],
+                    "Lead": [32_000, 60_000],
+                    "Director": [45_000, 90_000]
+                }
+            }
         ],
         "permitted_values": {
             "level": ["Junior", "Mid", "Senior", "Lead", "Director"],
@@ -80,6 +93,7 @@ DQ_CONFIG: Dict[str, Any] = {
         ],
         "date_columns": ["transaction_date"],
         "non_future_date_columns": ["transaction_date"],
+        "outlier_columns": ["amount"],   # bonus: 3-sigma outlier check
         "foreign_keys": {
             "project_id": ("projects", "project_id"),
             "approved_by": ("employees", "employee_id")
@@ -108,11 +122,11 @@ DQ_CONFIG: Dict[str, Any] = {
 class DataQualityFramework:
     """
     Configurable, production-grade Data Quality check engine.
-    Supports 6 core data quality dimensions:
+    Supports 7 core data quality dimensions (plus optional outlier / distribution / freshness checks):
       1. Completeness (Cell-level & column-level thresholds)
       2. Uniqueness (Primary key & composite uniqueness)
       3. Validity (Numeric ranges, date formats, string syntax)
-      4. Consistency (Cross-column date ordering & non-negativity)
+      4. Consistency (Date ordering, non-negativity, salary-vs-level bands)
       5. Referential Integrity (Foreign key verification against parent tables)
       6. Permitted Value Set (Domain categorical conformity)
     """
@@ -392,6 +406,40 @@ class DataQualityFramework:
         )
         return self
 
+    # 6b. Cross-column consistency: salary must match the band for the employee's level
+    def check_level_salary_band(
+        self, level_col: str, salary_col: str, bands: Dict[str, List[float]]
+    ) -> "DataQualityFramework":
+        check_name = f"level_salary_band:{salary_col}"
+        if level_col not in self.df.columns or salary_col not in self.df.columns:
+            self._record_result(
+                check_name=check_name,
+                passed=False,
+                failed_rows=self.total_rows,
+                details=f"Columns '{level_col}' or '{salary_col}' missing from table.",
+                metric_name=salary_col,
+                metric_value="Missing",
+                expected="Salary inside the band for its level"
+            )
+            return self
+
+        salary = pd.to_numeric(self.df[salary_col], errors="coerce")
+        low = self.df[level_col].map({k: v[0] for k, v in bands.items()})
+        high = self.df[level_col].map({k: v[1] for k, v in bands.items()})
+        has_band = low.notna()
+        out_of_band = has_band & ((salary < low) | (salary > high))
+        bad = int(out_of_band.sum())
+        self._record_result(
+            check_name=check_name,
+            passed=bad == 0,
+            failed_rows=bad,
+            details="Checks that salary falls inside the configured band for the employee's level.",
+            metric_name=salary_col,
+            metric_value=f"{bad} rows outside level band",
+            expected="Salary inside the band for its level"
+        )
+        return self
+
     # 7. Referential Integrity Check
     def check_foreign_key(
         self,
@@ -570,6 +618,12 @@ class DataQualityFramework:
                 col = rule.get("column")
                 if col:
                     self.check_non_negative(col)
+            elif rule_type == "level_salary_band":
+                self.check_level_salary_band(
+                    rule.get("level_column", "level"),
+                    rule.get("salary_column", "salary"),
+                    rule.get("bands", {})
+                )
 
         # 6. Referential integrity (FKs)
         for child_col, parent_ref in config.get("foreign_keys", {}).items():

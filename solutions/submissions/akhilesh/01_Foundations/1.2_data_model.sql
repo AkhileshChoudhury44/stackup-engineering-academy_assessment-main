@@ -2,7 +2,9 @@
 -- StackUp Engineering Academy — Data Engineering Assessment
 -- Pillar 1: Foundations — Task 1.2: Star Schema with SCD Type 2
 -- Trainee: Akhilesh
--- Database target: DuckDB (DDL is ANSI-SQL compatible; ingestion uses DuckDB read_csv_auto / read_json_auto)
+-- Database target: PostgreSQL 15 (docker-compose service `postgres`)
+-- Run:  python 1.2_load_warehouse.py   (COPYs the staging tables, then executes this file)
+-- Or:   psql -d presight_warehouse -f 1.2_data_model.sql   (staging tables stg_* must already exist)
 -- File: 1.2_data_model.sql
 -- =============================================================
 
@@ -10,13 +12,13 @@
 -- SECTION 1 — Star Schema DDL Design
 -- ===========================================================================
 
--- Rebuild the schema cleanly when this script is run again in DuckDB.
-DROP TABLE IF EXISTS fact_transactions;
-DROP TABLE IF EXISTS bridge_employee_project;
-DROP TABLE IF EXISTS dim_vendor;
-DROP TABLE IF EXISTS dim_employee;
-DROP TABLE IF EXISTS dim_project;
-DROP TABLE IF EXISTS dim_date;
+-- Rebuild the schema cleanly when this script is run again.
+DROP TABLE IF EXISTS fact_transactions CASCADE;
+DROP TABLE IF EXISTS bridge_employee_project CASCADE;
+DROP TABLE IF EXISTS dim_vendor CASCADE;
+DROP TABLE IF EXISTS dim_employee CASCADE;
+DROP TABLE IF EXISTS dim_project CASCADE;
+DROP TABLE IF EXISTS dim_date CASCADE;
 
 -- ---------------------------------------------------------------------------
 -- 1. dim_date
@@ -161,21 +163,19 @@ INSERT INTO dim_date (
     week, day, day_of_week, is_weekend
 )
 SELECT
-    CAST(strftime(d, '%Y%m%d') AS INTEGER) AS date_key,
-    CAST(d AS DATE) AS full_date,
+    CAST(to_char(d, 'YYYYMMDD') AS INTEGER) AS date_key,
+    d::date AS full_date,
     EXTRACT(year FROM d) AS year,
     EXTRACT(quarter FROM d) AS quarter,
     EXTRACT(month FROM d) AS month,
-    strftime(d, '%B') AS month_name,
-    EXTRACT(week FROM d) AS week,
+    trim(to_char(d, 'Month')) AS month_name,
+    EXTRACT(week FROM d) AS week,            -- ISO week number
     EXTRACT(day FROM d) AS day,
-    strftime(d, '%A') AS day_of_week,
-    CASE WHEN EXTRACT(dayofweek FROM d) IN (0, 6) THEN TRUE ELSE FALSE END AS is_weekend
-FROM (
-    SELECT UNNEST(generate_series(DATE '2020-01-01', DATE '2026-12-31', INTERVAL '1 DAY')) AS d
-) cal;
+    trim(to_char(d, 'Day')) AS day_of_week,
+    EXTRACT(dow FROM d) IN (0, 6) AS is_weekend  -- PostgreSQL: 0 = Sunday, 6 = Saturday
+FROM generate_series(DATE '2020-01-01', DATE '2026-12-31', INTERVAL '1 day') AS d;
 
--- 2. Populate dim_project from Pillar 1 cleaned output
+-- 2. Populate dim_project from the Task 1.1 cleaned output (staged by 1.2_load_warehouse.py)
 INSERT INTO dim_project (
     project_key, project_id, project_name, department, status, status_category,
     start_date, end_date, duration_days, budget, actual_cost, budget_variance,
@@ -184,23 +184,23 @@ INSERT INTO dim_project (
 SELECT
     ROW_NUMBER() OVER (ORDER BY project_id) AS project_key,
     project_id,
-    COALESCE(project_name, 'Unnamed Project') AS project_name,
-    COALESCE(department, 'General') AS department,
-    COALESCE(TRIM(status), 'Unknown') AS status,
-    COALESCE(status_category, 'Pending') AS status_category,
-    TRY_CAST(start_date AS DATE) AS start_date,
-    TRY_CAST(end_date AS DATE) AS end_date,
-    TRY_CAST(duration_days AS INTEGER) AS duration_days,
-    COALESCE(TRY_CAST(budget AS DECIMAL(15,2)), 0.0) AS budget,
-    COALESCE(TRY_CAST(actual_cost AS DECIMAL(15,2)), 0.0) AS actual_cost,
-    COALESCE(TRY_CAST(budget_variance AS DECIMAL(15,2)), 0.0) AS budget_variance,
-    COALESCE(TRY_CAST(is_over_budget AS BOOLEAN), FALSE) AS is_over_budget,
-    COALESCE(TRY_CAST(budget_utilisation_pct AS DECIMAL(12,2)), 0.0) AS budget_utilisation_pct,
-    COALESCE(risk_level, 'Low') AS risk_level,
+    COALESCE(project_name, 'Unnamed Project'),
+    COALESCE(department, 'General'),
+    COALESCE(TRIM(status), 'Unknown'),
+    COALESCE(status_category, 'Pending'),
+    start_date,
+    end_date,
+    duration_days::INTEGER,
+    COALESCE(budget, 0.0),
+    COALESCE(actual_cost, 0.0),
+    COALESCE(budget_variance, 0.0),
+    COALESCE(is_over_budget, FALSE),
+    COALESCE(budget_utilisation_pct, 0.0),
+    COALESCE(risk_level, 'Low'),
     priority,
     region,
     project_manager_id
-FROM read_csv_auto('outputs/results/Akhilesh/01_foundations/projects_clean.csv');
+FROM stg_projects;
 
 -- 3. Populate dim_employee (Sentinel 0 + Pure SQL SCD Type 2)
 INSERT INTO dim_employee (
@@ -220,8 +220,7 @@ INSERT INTO dim_employee (
     valid_from, valid_to, is_current, change_reason
 )
 WITH clean_employees AS (
-    SELECT *
-    FROM read_csv_auto('outputs/results/Akhilesh/01_foundations/employees_clean.csv')
+    SELECT * FROM stg_employees
 ),
 raw_history AS (
     SELECT
@@ -239,18 +238,18 @@ raw_history AS (
             COALESCE(e.department, 'Engineering') AS department,
             COALESCE(h.new_role, 'Staff') AS role,
             COALESCE(h.new_level, 'Mid') AS level,
-            COALESCE(TRY_CAST(h.new_salary AS DECIMAL(14,2)), 0.0) AS salary,
+            COALESCE(h.new_salary, 0.0) AS salary,
             e.manager_id,
             COALESCE(e.region, 'Abu Dhabi') AS region,
-            TRY_CAST(e.hire_date AS DATE) AS hire_date,
-            COALESCE(TRY_CAST(e.years_experience AS INTEGER), 0) AS years_experience,
-            CAST(h.effective_date AS DATE) AS valid_from,
+            e.hire_date AS hire_date,
+            COALESCE(e.years_experience::INTEGER, 0) AS years_experience,
+            h.effective_date AS valid_from,
             COALESCE(h.change_reason, 'Historical Revision') AS change_reason,
             ROW_NUMBER() OVER (
-                PARTITION BY h.employee_id, CAST(h.effective_date AS DATE)
-                ORDER BY TRY_CAST(h.new_salary AS DECIMAL(14,2)) DESC
+                PARTITION BY h.employee_id, h.effective_date
+                ORDER BY h.new_salary DESC
             ) AS same_day_rn
-        FROM read_csv_auto('datasets/employees_salary_history.csv') h
+        FROM stg_salary_history h
         LEFT JOIN clean_employees e ON h.employee_id = e.employee_id
     ) sub
     WHERE same_day_rn = 1
@@ -267,14 +266,14 @@ current_records AS (
         COALESCE(e.department, 'Engineering') AS department,
         COALESCE(e.role, 'Staff') AS role,
         COALESCE(e.level, 'Mid') AS level,
-        COALESCE(TRY_CAST(e.salary AS DECIMAL(14,2)), 0.0) AS salary,
+        COALESCE(e.salary, 0.0) AS salary,
         e.manager_id,
         COALESCE(e.region, 'Abu Dhabi') AS region,
-        TRY_CAST(e.hire_date AS DATE) AS hire_date,
-        COALESCE(TRY_CAST(e.years_experience AS INTEGER), 0) AS years_experience,
+        e.hire_date AS hire_date,
+        COALESCE(e.years_experience::INTEGER, 0) AS years_experience,
         CASE
-            WHEN lh.employee_id IS NOT NULL THEN CAST(lh.valid_from + INTERVAL '1 DAY' AS DATE)
-            ELSE COALESCE(TRY_CAST(e.hire_date AS DATE), DATE '2020-01-01')
+            WHEN lh.employee_id IS NOT NULL THEN CAST(lh.valid_from + INTERVAL '1 day' AS DATE)
+            ELSE COALESCE(e.hire_date, DATE '2020-01-01')
         END AS valid_from,
         CASE
             WHEN lh.employee_id IS NOT NULL THEN 'Current Position Adjustment'
@@ -284,7 +283,7 @@ current_records AS (
     FROM clean_employees e
     LEFT JOIN latest_history lh ON e.employee_id = lh.employee_id
     WHERE lh.employee_id IS NULL
-       OR COALESCE(TRY_CAST(e.salary AS DECIMAL(14,2)), 0.0) != lh.salary
+       OR COALESCE(e.salary, 0.0) != lh.salary
        OR COALESCE(e.role, 'Staff') != lh.role
        OR COALESCE(e.level, 'Mid') != lh.level
 ),
@@ -310,8 +309,8 @@ SELECT
     ROW_NUMBER() OVER (ORDER BY employee_id, valid_from, is_current_flag, salary) AS employee_key,
     employee_id, full_name, email, department, role, level, salary,
     manager_id, region, hire_date, years_experience,
-    CAST(valid_from AS DATE) AS valid_from,
-    CAST(COALESCE(next_valid_from, DATE '9999-12-31') AS DATE) AS valid_to,
+    valid_from::DATE AS valid_from,
+    COALESCE(next_valid_from, DATE '9999-12-31')::DATE AS valid_to,
     next_valid_from IS NULL AS is_current,
     change_reason
 FROM dated;
@@ -326,9 +325,9 @@ SELECT
 FROM (
     SELECT
         vendor_id,
-        COALESCE(ANY_VALUE(vendor_name), 'Unknown Vendor') AS vendor_name,
-        ANY_VALUE(category) AS vendor_category
-    FROM read_json_auto('datasets/transactions.json')
+        COALESCE(MIN(vendor_name), 'Unknown Vendor') AS vendor_name,
+        MIN(category) AS vendor_category
+    FROM stg_transactions
     WHERE vendor_id IS NOT NULL AND TRIM(vendor_id) != ''
     GROUP BY vendor_id
 ) v;
@@ -346,7 +345,7 @@ INNER JOIN dim_employee e
     ON p.project_manager_id = e.employee_id
    AND e.is_current = TRUE;
 
--- 6. Populate fact_transactions using closed-open [valid_from, valid_to) SCD2 join
+-- 6. Populate fact_transactions using a closed-open [valid_from, valid_to) SCD2 join
 INSERT INTO fact_transactions (
     transaction_key, transaction_id, project_key, employee_key, vendor_key,
     date_key, amount, currency, amount_aed, category, payment_status,
@@ -359,25 +358,33 @@ SELECT
     COALESCE(e.employee_key, 0) AS employee_key,
     v.vendor_key,
     d.date_key,
-    COALESCE(TRY_CAST(t.amount AS DECIMAL(16,2)), 0.0) AS amount,
+    COALESCE(t.amount, 0.0) AS amount,
     COALESCE(t.currency, 'AED') AS currency,
-    COALESCE(TRY_CAST(t.amount AS DECIMAL(16,2)), 0.0) AS amount_aed,
+    COALESCE(t.amount, 0.0) AS amount_aed,       -- every source row is already AED (checked: currency = 'AED' for all 50,000)
     COALESCE(t.category, 'General') AS category,
     COALESCE(t.payment_status, 'Pending') AS payment_status,
     t.invoice_ref,
-    CASE WHEN t.approved_by IS NOT NULL AND TRIM(t.approved_by) NOT IN ('', 'None', 'nan') THEN TRUE ELSE FALSE END AS is_approved,
-    TRY_CAST(t.transaction_date AS DATE) AS transaction_date
-FROM read_json_auto('datasets/transactions.json') t
-INNER JOIN dim_project p
-    ON t.project_id = p.project_id
-INNER JOIN dim_vendor v
-    ON t.vendor_id = v.vendor_id
-INNER JOIN dim_date d
-    ON TRY_CAST(t.transaction_date AS DATE) = d.full_date
-LEFT JOIN dim_employee e
+    (t.approved_by IS NOT NULL AND TRIM(t.approved_by) NOT IN ('', 'None', 'nan')) AS is_approved,
+    t.transaction_date
+FROM stg_transactions t
+INNER JOIN dim_project p ON t.project_id = p.project_id
+INNER JOIN dim_vendor v ON t.vendor_id = v.vendor_id
+INNER JOIN dim_date d ON t.transaction_date = d.full_date
+-- An approver's earliest version is treated as open-ended backwards, so approvals dated
+-- before the first recorded version still resolve to that employee instead of sentinel 0.
+LEFT JOIN (
+    SELECT
+        employee_key, employee_id, valid_to,
+        CASE
+            WHEN valid_from = MIN(valid_from) OVER (PARTITION BY employee_id) THEN DATE '1900-01-02'
+            ELSE valid_from
+        END AS effective_from
+    FROM dim_employee
+    WHERE employee_id != 'UNASSIGNED'
+) e
     ON t.approved_by = e.employee_id
-   AND TRY_CAST(t.transaction_date AS DATE) >= e.valid_from
-   AND TRY_CAST(t.transaction_date AS DATE) < e.valid_to;
+   AND t.transaction_date >= e.effective_from
+   AND t.transaction_date < e.valid_to;
 
 
 -- ===========================================================================

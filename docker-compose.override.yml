@@ -14,10 +14,9 @@ services:
       - etl
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: solutions/submissions/akhilesh/04_infrastructure/4.1_Dockerfile
     image: presight-etl:latest
     container_name: presight-etl
-    user: "0:0"
     environment:
       - DATA_DIR=/app/datasets
       - OUTPUT_DIR=/app/outputs

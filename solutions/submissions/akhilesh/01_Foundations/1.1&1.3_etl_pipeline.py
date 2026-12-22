@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 # ── Paths ──────────────────────────────────────────────────────────────────────
 CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
-# Navigate to repo root (three levels up from solutions/submissions/Akhilesh/01_foundations)
+# Navigate to repo root (three levels up from solutions/submissions/akhilesh/01_Foundations)
 REPO_ROOT = os.path.abspath(os.path.join(CURRENT_DIR, "..", "..", "..", ".."))
 DATA_DIR = os.getenv("DATA_DIR") or os.path.join(REPO_ROOT, "datasets")
 OUTPUT_DIR = os.getenv("OUTPUT_DIR") or os.path.join(REPO_ROOT, "outputs", "results", "Akhilesh", "01_foundations")
@@ -199,8 +199,17 @@ def clean_employees(df: pd.DataFrame) -> pd.DataFrame:
 
     # ── Issue 2 & 3: Invalid / Unparseable & Implausible hire dates ───────────
     parsed_dates = pd.to_datetime(df['hire_date'], errors='coerce')
-    invalid_dates_mask = parsed_dates.isna() & df['hire_date'].notna()
-    implausible_mask = (parsed_dates < pd.Timestamp('1990-01-01')) | (parsed_dates > pd.Timestamp.now())
+    unparseable_mask = parsed_dates.isna() & df['hire_date'].notna()
+    # Sentinel-style values that cannot parse ('-999', '99999-01-01') are implausible, not just malformed;
+    # genuinely malformed strings (e.g. 'N/A', '31/31/2020') stay in the "invalid" bucket.
+    raw_dates = df['hire_date'].astype(str).str.strip()
+    sentinel_mask = unparseable_mask & raw_dates.str.match(r'^(-?\d+|\d{5,}-.*)$')
+    invalid_dates_mask = unparseable_mask & ~sentinel_mask
+    implausible_mask = (
+        (parsed_dates < pd.Timestamp('1990-01-01'))
+        | (parsed_dates > pd.Timestamp.now())
+        | sentinel_mask
+    )
     bad_dates_mask = parsed_dates.isna() | implausible_mask
 
     count_invalid_dates = int(invalid_dates_mask.sum())

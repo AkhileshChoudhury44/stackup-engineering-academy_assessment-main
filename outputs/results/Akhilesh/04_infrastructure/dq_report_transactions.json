@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-16T11:34:30.709106",
+  "generated_at": "2026-12-22T15:13:59.692016",
   "report_name": "dq_report_transactions",
   "summary": {
-    "checks_run": 8,
+    "checks_run": 9,
     "checks_passed": 7,
-    "checks_failed": 1
+    "checks_failed": 2
   },
   "checks": [
     {
@@ -86,6 +86,16 @@
       "metric_name": "payment_status",
       "metric_value": "0 invalid values",
       "expected": "Values in ['Paid', 'Pending', 'Disputed', 'Cancelled']"
+    },
+    {
+      "check": "outlier_zscore:amount",
+      "dataset": "transactions",
+      "passed": false,
+      "failed_rows": 1593,
+      "details": "Detects numeric values exceeding 3.0 standard deviations from the mean.",
+      "metric_name": "amount",
+      "metric_value": "1593 outliers",
+      "expected": "Zero values > 3.0 sigma"
     }
   ]
 }

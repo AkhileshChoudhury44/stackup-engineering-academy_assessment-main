@@ -1,0 +1,28 @@
+=============================================================
+Presight Daily Enterprise ETL Pipeline Audit Report
+Execution Date: 2026-12-22
+Timezone: Asia/Dubai (GST, UTC+4)
+=============================================================
+Data Quality Pre-Gate Verdict: PASSED
+DQ Results Summary:
+  - projects: 7/9 passed
+  - employees: 5/9 passed
+  - transactions: 7/9 passed
+
+Record Volumes Processed (Raw vs. Clean):
+  - Projects:       500 --> 500
+  - Employees:      1000 --> 1000
+  - Transactions:   50000 --> 50000
+
+Files Written:
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\03_big_data\etl_outputs\projects_clean.csv
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\03_big_data\etl_outputs\employees_clean.csv
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\03_big_data\etl_outputs\transactions_clean.csv
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\03_big_data\etl_outputs\pipeline_summary.txt
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\03_big_data\pipeline_report_2026-12-22.txt
+
+Storage & Output Directory:
+  - C:\Users\akhilesh.choudhury\OneDrive - Presight AI\Desktop\stackup-engineering-academy_assessment-main-main\outputs\results\Akhilesh\03_big_data
+=============================================================
+Pipeline Run Verdict: SUCCESS
+Generated automatically by Apache Airflow DAG: presight_etl_pipeline
