@@ -3,7 +3,7 @@
 # Pillar 4: Infrastructure & Governance — Task 4.1: Containerisation
 # Multi-Stage Dockerfile for High Performance Presight ETL
 # Candidate: Akhilesh
-# File: Dockerfile
+# File: 4.1_Dockerfile
 # =============================================================
 
 # ── Stage 1: Build & Dependency Resolution ─────────────────────
@@ -11,14 +11,10 @@ FROM python:3.11-slim AS builder
 
 WORKDIR /build
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    build-essential \
-    && rm -rf /var/lib/apt/lists/*
-
-# Install pinned minimal dependencies via requirements.txt
-RUN printf "pandas==2.2.2\nnumpy==1.26.4\n" > /build/requirements.txt && \
-    pip install --no-cache-dir --user \
+# Install pinned runtime dependencies from requirements.txt into an isolated prefix.
+# --prefer-binary uses prebuilt wheels, so no compiler toolchain is needed in the build stage.
+COPY solutions/submissions/akhilesh/04_infrastructure/requirements.txt /build/requirements.txt
+RUN pip install --no-cache-dir --prefix=/install \
     --default-timeout=1000 \
     --retries 10 \
     --prefer-binary \
@@ -30,14 +26,14 @@ FROM python:3.11-slim AS runtime
 WORKDIR /app
 
 # Copy installed Python packages from builder stage
-COPY --from=builder /root/.local /root/.local
-ENV PATH=/root/.local/bin:$PATH
+COPY --from=builder /install /usr/local
 ENV PYTHONUNBUFFERED=1
 
+# Configure environment variables with sane defaults
 ENV DATA_DIR=/app/datasets
 ENV OUTPUT_DIR=/app/outputs
 
-# Copy source code and datasets
+# Copy source code and default datasets
 COPY datasets /app/datasets
 COPY starter_files /app/starter_files
 COPY solutions /app/solutions
@@ -47,9 +43,14 @@ RUN if [ -d "/app/solutions/submissions/akhilesh" ] && [ ! -e "/app/solutions/su
         ln -s /app/solutions/submissions/akhilesh /app/solutions/submissions/Akhilesh; \
     fi
 
-RUN mkdir -p /app/outputs && chmod 777 /app/outputs
+# Run as an unprivileged user; it owns only the output volume mount
+RUN useradd --create-home --uid 1000 appuser && \
+    mkdir -p /app/outputs && chown -R appuser:appuser /app/outputs
+USER appuser
 
+# Healthcheck to verify container viability
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
     CMD python -c "import pandas, numpy; print('Health OK')" || exit 1
 
+# Default entrypoint executes the Full Transactions ETL Pipeline
 ENTRYPOINT ["python", "solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py"]

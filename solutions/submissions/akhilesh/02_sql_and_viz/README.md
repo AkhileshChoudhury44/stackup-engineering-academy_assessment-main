@@ -9,7 +9,7 @@
 
 This directory contains the full-scale transaction ETL, analytical SQL queries, query optimisation analysis, and business intelligence dashboard for Pillar 2:
 
-1. **`2.1_etl_full.py`**: High-performance vectorized ETL pipeline processing 50,000 transaction records, dimensional enrichment, and audit generation in about 1 second.
+1. **`2.1_etl_full.py`**: High-performance vectorized ETL pipeline processing 50,000 transaction records, dimensional enrichment, and audit generation in 1–5 seconds (limit 30 s).
 2. **`2.2_queries.sql`**: PostgreSQL script answering all 6 core business questions (Task 2.1) against the star schema built by `01_Foundations/1.2_data_model.sql`, with the exact thresholds, SCD2 handling and zero-division guards.
 3. **`2.3_Explain.sql`**: Production query optimisation analysis with `EXPLAIN ANALYZE` bottleneck breakdowns, CTE scalar isolation, duplicate removal (`is_current = TRUE`), and index recommendations.
 4. **`2.4_Dashboard.pbix`**: Power BI dashboard (specification in `2.4_Dashboard.md` and `2.4_dashboard_design.md`).

@@ -38,7 +38,7 @@ docker compose run etl
 - **Multi-stage build:** Stage 1 installs the pinned wheels into `/install`; Stage 2 copies only that prefix (no pip cache, no compiler).
 - **Security hardening:** Runs as non-root `appuser`; only `/app/outputs` is writable.
 - **Healthcheck & entrypoint:** Python healthcheck; default command runs `solutions/submissions/akhilesh/02_sql_and_viz/2.1_etl_full.py`.
-- **Tested:** `docker build` succeeds and `docker compose run etl` processes the 50,000 transactions in about 1 s (about 9 s including container start-up) and writes all outputs to the mounted `outputs/` folder.
+- **Tested:** `docker build` succeeds and `docker compose run etl` processes the 50,000 transactions in 1–5 s depending on volume I/O (about 10 s including container start-up) and writes all outputs to the mounted `outputs/` folder.
 - **Compose override:** `docker-compose.override.yml` (repo root) builds from `4.1_Dockerfile` and mounts `./outputs`.
 
 ---

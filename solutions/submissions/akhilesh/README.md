@@ -5,7 +5,8 @@
 **Learning Pathway:** Fullstack Data Engineering  
 **Submission Directory:** `solutions/submissions/akhilesh/`  
 **Target Database:** PostgreSQL 15 / PySpark / Apache Kafka / Apache Airflow / Docker  
-**Master Execution Guide:** [RUN_INSTRUCTIONS.md](RUN_INSTRUCTIONS.md)  
+**Master Execution Guide:** [RUN_INSTRUCTIONS.md](../../../RUN_INSTRUCTIONS.md)  
+**Decisions & assumptions:** [SUBMISSION_NOTES.md](../../SUBMISSION_NOTES.md)  
 
 ---
 
@@ -16,7 +17,6 @@ All solutions have been structured strictly into their designated pillar directo
 ```text
 solutions/submissions/akhilesh/
 │
-├── RUN_INSTRUCTIONS.md              # Step-by-step execution guide
 ├── README.md                        # Master submission index
 │
 ├── 01_Foundations/                  # Pillar 1 — Foundations
@@ -63,7 +63,7 @@ solutions/submissions/akhilesh/
 | **Pillar 3** | **3.1** | PySpark pipeline (100,000 events → 99,996 after dedup → 5 Parquet tables, ~105 s) | `outputs/results/Akhilesh/03_big_data/spark/` | **Complete** |
 | | **3.2** | Real-time Kafka streaming (50ms delay, critical routing); verified against a live broker: 1,000 messages, 2 Critical forwarded | `outputs/results/Akhilesh/03_big_data/kafka/summary.json` | **Complete** |
 | | **3.3** | Production Airflow DAG with business DQ gate | `3.3_airflow_dag.py` | **Complete** |
-| **Pillar 4** | **4.1** | Multi-stage Dockerfile (441 MB, runs ETL in ~1 s) & Compose Override | `4.1_Dockerfile` & `docker-compose.override.yml` (repo root) | **Complete** |
+| **Pillar 4** | **4.1** | Multi-stage Dockerfile (441 MB, runs ETL in 1–5 s) & Compose Override | `4.1_Dockerfile` & `docker-compose.override.yml` (repo root) | **Complete** |
 | | **4.2** | Enterprise Data Governance Document (45 columns) | `outputs/data_governance_document.md` | **Complete** |
 | | **4.3** | Configurable Data Quality Framework | `outputs/results/Akhilesh/04_infrastructure/` | **Complete** |
 

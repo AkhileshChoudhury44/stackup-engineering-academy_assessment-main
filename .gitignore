@@ -39,3 +39,6 @@ ehthumbs.db
 # outputs/
 _staging/
 
+
+# Spark checksum sidecar files
+*.crc
