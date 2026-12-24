@@ -53,3 +53,6 @@ outputs/etl_outputs/
 *.log
 logs/
 starter_files/3.3_airflow_dag.py
+
+# Redundant Airflow standalone CSV copies
+outputs/results/*/03_big_data/etl_outputs/*_clean.csv
