@@ -1,9 +1,13 @@
 {
-  "run_at": "2026-12-22T13:01:10.456082+00:00",
+  "run_at": "2026-12-24T08:18:39.552482+00:00",
   "execution_mode": "live_kafka",
   "topic": "presight.project.events",
   "total_messages_consumed": 1000,
   "event_counts": {
+    "task_created": 122,
+    "logout": 180,
+    "escalation_resolved": 21,
+    "milestone_reached": 2,
     "project_status_change": 81,
     "document_uploaded": 59,
     "meeting_scheduled": 41,
@@ -14,13 +18,9 @@
     "comment_added": 38,
     "budget_updated": 37,
     "approval_granted": 15,
-    "approval_rejected": 6,
-    "task_created": 122,
-    "logout": 180,
-    "escalation_resolved": 21,
-    "milestone_reached": 2
+    "approval_rejected": 6
   },
   "critical_escalations_forwarded": 2,
-  "throughput_messages_per_second": 19.34,
+  "throughput_messages_per_second": 19.57,
   "throughput_basis": "produced_at_window"
 }

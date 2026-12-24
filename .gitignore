@@ -42,3 +42,7 @@ _staging/
 
 # Spark checksum sidecar files
 *.crc
+
+# Runtime scratch from ETL/Airflow runs
+outputs/_staging/
+outputs/etl_outputs/
