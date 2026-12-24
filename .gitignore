@@ -46,3 +46,10 @@ _staging/
 # Runtime scratch from ETL/Airflow runs
 outputs/_staging/
 outputs/etl_outputs/
+
+# Secrets, logs, bind-mount placeholder
+.env
+.env.*
+*.log
+logs/
+starter_files/3.3_airflow_dag.py
