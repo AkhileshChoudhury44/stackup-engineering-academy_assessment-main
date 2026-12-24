@@ -152,7 +152,7 @@ stackup-engineering-academy_assessment/
 │   │   └── dq_framework.py
 │   └── SUBMISSION_NOTES.md         # Your summary, assumptions, decisions
 │
-├── outputs/                        # Generated artifacts (gitignored)
+├── outputs/                        # Generated artifacts (committed for this submission)
 │                                   # CSVs, reports, dashboards, Parquet files
 │
 │

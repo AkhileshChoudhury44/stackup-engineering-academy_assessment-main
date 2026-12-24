@@ -58,7 +58,7 @@ pip install --upgrade pip && pip install -r requirements.txt
 | 3.2 live Kafka run | Zookeeper + Kafka | `docker compose up -d zookeeper kafka` |
 | 3.3 inside Airflow | Postgres + Airflow stack | `docker compose up -d` |
 
-If Docker reports that a container name such as `presight-postgres` is already in use, an older container exists. Start it with `docker start presight-postgres` instead of recreating it.
+If Docker reports that a container name such as `presight-postgres` is already in use, an older container exists. Start it with `docker start presight-postgres` instead of recreating it, or remove all old project containers (`docker rm -f $(docker ps -aq --filter name=presight-)`) and run `docker compose up -d` again.
 
 Endpoints: PostgreSQL `localhost:5432` (`presight` / `presight123`), Kafka `localhost:9092`, Kafka UI <http://localhost:8080>, Airflow <http://localhost:8081> (`admin` / `admin`).
 
@@ -98,7 +98,7 @@ python "solutions/submissions/akhilesh/03_big_data/3.3_airflow_dag.py"
 ```
 * **3.1** needs Java and takes roughly two minutes. It writes five Parquet tables to `outputs/results/Akhilesh/03_big_data/spark/` (100,000 events in, 99,996 after de-duplication).
 * **3.2** needs the Kafka broker (section 2). With the broker up the summary shows `"execution_mode": "live_kafka"`; without it the script falls back to file playback and says `offline_fallback`, so always check that field. `--max 1000` at the 50 ms delay takes about 52 seconds. Output: `outputs/results/Akhilesh/03_big_data/kafka/summary.json`.
-* **3.3 standalone** runs all tasks in-process with a mock XCom and writes `outputs/results/Akhilesh/03_big_data/etl_outputs/*` and `pipeline_report_<DATE>.txt`.
+* **3.3 standalone** runs all tasks in-process with a mock XCom and writes `outputs/results/Akhilesh/03_big_data/etl_outputs/pipeline_summary.txt` (its scratch CSV copies are git-ignored) and `pipeline_report_<DATE>.txt`.
 * **3.3 in Airflow:** `docker compose up -d`, open <http://localhost:8081>, unpause `presight_etl_pipeline` (`0 6 * * *`, `Asia/Dubai`, tags `presight`, `etl`, `assessment`) and trigger it, or run `docker exec presight-airflow-webserver airflow dags trigger presight_etl_pipeline`.
 
 ### Pillar 4 — Infrastructure & governance
